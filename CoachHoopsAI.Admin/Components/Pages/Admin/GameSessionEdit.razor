@@ -1,0 +1,322 @@
+@page "/admin/games/new"
+@page "/admin/games/{Id:guid}"
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+@using CoachHoopsAI.Admin.Models
+@using CoachHoopsAI.Admin.Services
+@inject IGameSessionApiClient Api
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>@(IsNew ? "New game" : "Edit game")</PageTitle>
+
+<div class="mb-3">
+    <a href="/admin/games">&larr; Games</a>
+</div>
+
+<h1>@(IsNew ? "New game" : "Edit game")</h1>
+
+@if (_loading)
+{
+    <div class="alert alert-info" role="status">Loading game...</div>
+}
+else if (_notFound)
+{
+    <div class="alert alert-warning" role="alert">Game not found.</div>
+}
+else if (_form is not null)
+{
+    @if (!IsNew)
+    {
+        <p class="text-muted small">Game ID: <code>@Id</code></p>
+    }
+
+    @if (Created && _savedMessage is null)
+    {
+        <div class="alert alert-success" role="status">Game created. You can add or correct details here at any time.</div>
+    }
+    @if (_savedMessage is not null)
+    {
+        <div class="alert alert-success" role="status">@_savedMessage</div>
+    }
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@_error</div>
+    }
+    @if (_apiErrors is { Count: > 0 })
+    {
+        <div class="alert alert-danger" role="alert">
+            <strong>Please correct the following:</strong>
+            <ul class="mb-0">
+                @foreach (var message in _apiErrors)
+                {
+                    <li>@message</li>
+                }
+            </ul>
+        </div>
+    }
+
+    <EditForm Model="_form" OnValidSubmit="SaveAsync" FormName="GameSessionForm">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label for="home-team" class="form-label fw-semibold">Home team</label>
+                <InputText id="home-team" @bind-Value="_form.HomeTeamName" class="form-control" autocomplete="off" />
+            </div>
+            <div class="col-md-6">
+                <label for="away-team" class="form-label fw-semibold">Away team</label>
+                <InputText id="away-team" @bind-Value="_form.AwayTeamName" class="form-control" autocomplete="off" />
+            </div>
+        </div>
+
+        <fieldset class="mt-3">
+            <legend class="form-label fw-semibold fs-6 mb-1">My team</legend>
+            <InputRadioGroup @bind-Value="_form.MyTeam">
+                <div class="form-check form-check-inline">
+                    <InputRadio id="my-team-home" Value="@GameSessionFormModel.Home" class="form-check-input" />
+                    <label for="my-team-home" class="form-check-label">Home: @SideLabel(_form.HomeTeamName, "home team")</label>
+                </div>
+                <div class="form-check form-check-inline">
+                    <InputRadio id="my-team-away" Value="@GameSessionFormModel.Away" class="form-check-input" />
+                    <label for="my-team-away" class="form-check-label">Away: @SideLabel(_form.AwayTeamName, "away team")</label>
+                </div>
+            </InputRadioGroup>
+        </fieldset>
+
+        <div class="row g-3 mt-1">
+            <div class="col-md-4">
+                <label for="game-date" class="form-label fw-semibold">Game date</label>
+                <InputDate id="game-date" @bind-Value="_form.GameDate" class="form-control" />
+            </div>
+        </div>
+
+        <fieldset class="mt-3">
+            <legend class="form-label fw-semibold fs-6 mb-1">Game format</legend>
+            <div class="form-text mt-0 mb-2">The structure of this game. Independent of competition level.</div>
+            <div class="row g-3">
+                <div class="col-6 col-md-3">
+                    <label for="reg-periods" class="form-label">Regulation periods</label>
+                    <InputNumber id="reg-periods" @bind-Value="_form.GameFormat.RegulationPeriods" class="form-control" />
+                </div>
+                <div class="col-6 col-md-3">
+                    <label for="reg-minutes" class="form-label">Period length (min)</label>
+                    <InputNumber id="reg-minutes" @bind-Value="_form.GameFormat.RegulationPeriodMinutes" class="form-control" />
+                </div>
+                <div class="col-6 col-md-3">
+                    <label for="ot-minutes" class="form-label">Overtime length (min)</label>
+                    <InputNumber id="ot-minutes" @bind-Value="_form.GameFormat.OvertimePeriodMinutes" class="form-control" />
+                </div>
+                <div class="col-6 col-md-3">
+                    <label for="format-name" class="form-label">Format name (optional)</label>
+                    <InputText id="format-name" @bind-Value="_form.GameFormat.Name" class="form-control" placeholder="e.g. FIBA" />
+                </div>
+            </div>
+        </fieldset>
+
+        <details class="mt-4" open="@_optionalOpen">
+            <summary class="fw-semibold">More details (optional)</summary>
+            <div class="row g-3 mt-1">
+                <div class="col-md-6">
+                    <label for="competition" class="form-label">Competition</label>
+                    <InputText id="competition" @bind-Value="_form.Competition" class="form-control" />
+                </div>
+                <div class="col-md-6">
+                    <label for="season" class="form-label">Season</label>
+                    <InputText id="season" @bind-Value="_form.Season" class="form-control" placeholder="e.g. 2026/2027" />
+                </div>
+                <div class="col-md-6">
+                    <label for="venue" class="form-label">Venue name</label>
+                    <InputText id="venue" @bind-Value="_form.VenueName" class="form-control" />
+                </div>
+                <div class="col-md-6">
+                    <label for="city" class="form-label">City</label>
+                    <InputText id="city" @bind-Value="_form.City" class="form-control" />
+                </div>
+                <div class="col-md-6">
+                    <label for="neutral-site" class="form-label">Neutral site</label>
+                    <InputSelect id="neutral-site" @bind-Value="_form.NeutralSite" class="form-select">
+                        <option value="Unknown">Unknown (not recorded)</option>
+                        <option value="Yes">Yes</option>
+                        <option value="No">No</option>
+                    </InputSelect>
+                    <div class="form-text">Home and Away stay designated even at a neutral site.</div>
+                </div>
+                <div class="col-md-6">
+                    <label for="officials" class="form-label">Officials</label>
+                    <InputTextArea id="officials" @bind-Value="_form.OfficialsText" class="form-control" rows="3" placeholder="One name per line" />
+                </div>
+            </div>
+        </details>
+
+        <div class="mt-4 d-flex gap-2">
+            <button class="btn btn-primary" type="submit" disabled="@_saving">
+                @(_saving ? "Saving..." : IsNew ? "Create game" : "Save changes")
+            </button>
+            <a class="btn btn-outline-secondary" href="/admin/games">Cancel</a>
+        </div>
+    </EditForm>
+}
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+
+    [SupplyParameterFromQuery] public bool Created { get; set; }
+
+    private GameSessionFormModel? _form;
+    private Guid? _loadedId;
+    private bool _initializedForNew;
+    private bool _needsLocalDate;
+    private bool _optionalOpen;
+    private bool _loading;
+    private bool _notFound;
+    private bool _saving;
+    private string? _error;
+    private string? _savedMessage;
+    private List<string>? _apiErrors;
+    private IJSObjectReference? _module;
+
+    private bool IsNew => Id is null;
+
+    // The same component instance serves both routes, so react to Id changes here
+    // rather than in OnInitialized (e.g. after "Create game" navigates to the new Id).
+    protected override async Task OnParametersSetAsync()
+    {
+        if (IsNew)
+        {
+            if (_initializedForNew) return;
+
+            ResetMessages();
+            _initializedForNew = true;
+            _loadedId = null;
+            _notFound = false;
+            _optionalOpen = false;
+            // Server-local fallback; replaced with the browser's local date after render.
+            _form = new GameSessionFormModel { GameDate = DateOnly.FromDateTime(DateTime.Now) };
+            _needsLocalDate = true;
+            return;
+        }
+
+        if (_loadedId == Id) return;
+
+        _initializedForNew = false;
+        _needsLocalDate = false;
+        ResetMessages();
+        _loading = true;
+        _notFound = false;
+        try
+        {
+            var session = await Api.GetAsync(Id!.Value);
+            if (session is null)
+            {
+                _notFound = true;
+                _form = null;
+            }
+            else
+            {
+                _form = GameSessionFormModel.FromSession(session);
+                _optionalOpen = _form.HasOptionalDetails;
+            }
+            _loadedId = Id;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _form = null;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_needsLocalDate || _form is null) return;
+        _needsLocalDate = false;
+
+        try
+        {
+            _module ??= await JS.InvokeAsync<IJSObjectReference>(
+                "import", "./Components/Pages/Admin/GameSessionEdit.razor.js");
+            var iso = await _module.InvokeAsync<string>("getLocalDateIso");
+            if (DateOnly.TryParseExact(iso, "yyyy-MM-dd", out var localToday))
+            {
+                _form.GameDate = localToday;
+                StateHasChanged();
+            }
+        }
+        catch (JSException)
+        {
+            // Keep the server-local fallback date.
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_form is null) return;
+
+        _saving = true;
+        ResetMessages();
+        try
+        {
+            var request = _form.ToRequest();
+
+            if (IsNew)
+            {
+                var created = await Api.CreateAsync(request);
+                Navigation.NavigateTo($"/admin/games/{created.Id}?created=true");
+                return;
+            }
+
+            var updated = await Api.UpdateAsync(Id!.Value, request);
+            if (updated is null)
+            {
+                _notFound = true;
+                return;
+            }
+
+            // A new model gives EditForm a new EditContext, which re-creates the form's
+            // markup - so the optional section's open state must be set again here.
+            _form = GameSessionFormModel.FromSession(updated);
+            _optionalOpen = _form.HasOptionalDetails;
+            _savedMessage = "Changes saved.";
+        }
+        catch (ApiValidationException ex)
+        {
+            _apiErrors = ex.Errors.SelectMany(e => e.Value).Distinct().ToList();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void ResetMessages()
+    {
+        _error = null;
+        _savedMessage = null;
+        _apiErrors = null;
+    }
+
+    private static string SideLabel(string? name, string placeholder) =>
+        string.IsNullOrWhiteSpace(name) ? $"({placeholder})" : name.Trim();
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is null) return;
+        try
+        {
+            await _module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // Circuit already gone.
+        }
+    }
+}

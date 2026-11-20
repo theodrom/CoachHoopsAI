@@ -11,11 +11,14 @@ builder.Services.AddRazorComponents()
 var apiBaseUrl = builder.Configuration["CoachHoopsAIApi:BaseUrl"]
     ?? throw new InvalidOperationException("Missing configuration: CoachHoopsAIApi:BaseUrl");
 
-builder.Services.AddHttpClient<IAnalysisApiClient, AnalysisApiClient>(client =>
+void ConfigureApiClient(HttpClient client)
 {
     client.BaseAddress = new Uri(apiBaseUrl.EndsWith('/') ? apiBaseUrl : apiBaseUrl + "/");
     client.Timeout = TimeSpan.FromSeconds(30);
-});
+}
+
+builder.Services.AddHttpClient<IAnalysisApiClient, AnalysisApiClient>(ConfigureApiClient);
+builder.Services.AddHttpClient<IGameSessionApiClient, GameSessionApiClient>(ConfigureApiClient);
 
 var app = builder.Build();
 

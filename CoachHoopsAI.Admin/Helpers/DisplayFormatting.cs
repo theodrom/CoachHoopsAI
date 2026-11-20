@@ -23,5 +23,16 @@ namespace CoachHoopsAI.Admin.Helpers
             var qualifier = string.Join(" ", parts.Skip(1));
             return $"{baseName} ({qualifier})";
         }
+
+        // 4 x 10 min regulation, 5 min OT -> "4x10 (OT 5)". The descriptive format
+        // name, when present, is appended for reference only.
+        public static string DescribeGameFormat(Models.GameFormatDto? format)
+        {
+            if (format == null)
+                return "-";
+
+            var text = $"{format.RegulationPeriods}x{format.RegulationPeriodMinutes} (OT {format.OvertimePeriodMinutes})";
+            return string.IsNullOrWhiteSpace(format.Name) ? text : $"{text} - {format.Name}";
+        }
     }
 }
