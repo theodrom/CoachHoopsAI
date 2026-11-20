@@ -15,5 +15,17 @@ namespace CoachHoopsAI.Domain.GameContext
         public string? Name { get; init; }
 
         public TimeSpan RegulationDuration => TimeSpan.FromMinutes((double)RegulationPeriods * RegulationPeriodMinutes);
+
+        // True when both formats define the same game clock: the same number and
+        // length of regulation periods and the same overtime length. These three
+        // values decide where any period/clock pair falls in the game; Name is
+        // descriptive only and is deliberately ignored.
+        public bool HasSameTimeStructure(GameFormat other)
+        {
+            ArgumentNullException.ThrowIfNull(other);
+            return RegulationPeriods == other.RegulationPeriods
+                && RegulationPeriodMinutes == other.RegulationPeriodMinutes
+                && OvertimePeriodMinutes == other.OvertimePeriodMinutes;
+        }
     }
 }

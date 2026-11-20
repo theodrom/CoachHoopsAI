@@ -15,6 +15,11 @@ namespace CoachHoopsAI.Domain.GameContext
         public int OvertimeNumber(GameFormat format) =>
             IsOvertime(format) ? CurrentPeriod - format.RegulationPeriods : 0;
 
+        // Full length of the period CurrentPeriod falls in - a regulation period or an
+        // overtime period, which can differ. The clock can never show more than this.
+        public TimeSpan CurrentPeriodLength(GameFormat format) =>
+            TimeSpan.FromMinutes(IsOvertime(format) ? format.OvertimePeriodMinutes : format.RegulationPeriodMinutes);
+
         // Total game time played so far: completed periods at their full length, plus
         // the elapsed portion of the current period. Regulation periods and overtime
         // periods can have different lengths, so which length applies depends on

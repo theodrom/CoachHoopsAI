@@ -25,6 +25,13 @@ namespace CoachHoopsAI.Domain.GameSessions
         public NeutralSiteStatus NeutralSite { get; init; } = NeutralSiteStatus.Unknown;
         public IReadOnlyList<string> Officials { get; init; } = Array.Empty<string>();
 
+        // M4B: whether the coach confirms each period end, which saves a 0:00
+        // checkpoint for that period. On by default; the coach can turn it off per
+        // game (e.g. EasyBasket games where it is unnecessary). A session has no
+        // competition Level, so this is never inferred from one. Manual checkpoints
+        // are available either way.
+        public bool PeriodEndCaptureEnabled { get; init; } = true;
+
         public TeamSide OpponentSide => MyTeam == TeamSide.Home ? TeamSide.Away : TeamSide.Home;
 
         public string TeamName(TeamSide side) => side == TeamSide.Home ? HomeTeamName : AwayTeamName;

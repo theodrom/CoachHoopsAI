@@ -24,6 +24,19 @@ Unit tests for `CoachHoopsAI.Domain` - the rules engine and the `GameFormat`/`Ga
   follow the stored `MyTeam` side for both Home and Away, a team-name edit keeps
   the side, identical Home/Away names still resolve roles by side, and
   `NeutralSite` defaults to `Unknown` with no officials.
+- Format lock (M4B): `GameFormat.HasSameTimeStructure` ignores `Name` and
+  catches each time-defining change; `GameSession.AllowsFormatChangeTo` for
+  unlocked and locked games; `GameTiming.CurrentPeriodLength` (regulation vs
+  overtime); period-end capture defaults to on.
+- `CheckpointRules` (M4B): `ValidateTiming` across regulation, period ends,
+  full-clock period starts, OT1-OT3, an overtime clock capped by the overtime
+  (not regulation) length in both directions, period 0, negative and
+  fractional clocks; `InGameOrder` for out-of-order input; end of Q2 vs start
+  of Q3 (same elapsed time, distinct ordered moments) and end of regulation vs
+  start of OT1.
+- `CheckpointEntry`/`CheckpointTeamStats` (M4B): value equality as "the same
+  data", the same moment with different data, unknown vs a known zero, per-side
+  access, and a reflection test that `CheckpointTeamStats` mirrors `TeamStats`.
 
 ## Testing boundary
 
