@@ -34,5 +34,33 @@ namespace CoachHoopsAI.Admin.Helpers
             var text = $"{format.RegulationPeriods}x{format.RegulationPeriodMinutes} (OT {format.OvertimePeriodMinutes})";
             return string.IsNullOrWhiteSpace(format.Name) ? text : $"{text} - {format.Name}";
         }
+
+        // Sequential period -> label: Q1..Q4 for four periods, H1/H2 for halves,
+        // P1..Pn otherwise; overtime is OT1, OT2, ... after the last regulation period.
+        public static string PeriodLabel(int period, Models.GameFormatDto format)
+        {
+            if (period > format.RegulationPeriods)
+                return $"OT{period - format.RegulationPeriods}";
+
+            var prefix = format.RegulationPeriods switch { 4 => "Q", 2 => "H", _ => "P" };
+            return $"{prefix}{period}";
+        }
+
+        // Game clock as m:ss (e.g. 245 -> "4:05").
+        public static string FormatClock(int seconds) => $"{seconds / 60}:{seconds % 60:00}";
+
+        public const string ClockPattern = @"^\s*\d{1,2}:[0-5]\d\s*$";
+
+        // Parses "m:ss" / "mm:ss" into whole seconds.
+        public static bool TryParseClock(string? text, out int seconds)
+        {
+            seconds = 0;
+            if (string.IsNullOrWhiteSpace(text) || !System.Text.RegularExpressions.Regex.IsMatch(text, ClockPattern))
+                return false;
+
+            var parts = text.Trim().Split(':');
+            seconds = (int.Parse(parts[0]) * 60) + int.Parse(parts[1]);
+            return true;
+        }
     }
 }

@@ -14,5 +14,6 @@ public interface IGameSessionApiClient
 
     /// <returns>null when the game does not exist.</returns>
     /// <exception cref="ApiValidationException">The API rejected the request.</exception>
+    /// <exception cref="ApiConflictException">The game has checkpoints and the format's time structure changed.</exception>
     Task<GameSessionDto?> UpdateAsync(Guid id, GameSessionRequestDto request, CancellationToken cancellationToken = default);
 }

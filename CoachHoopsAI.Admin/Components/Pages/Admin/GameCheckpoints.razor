@@ -1,0 +1,439 @@
+@page "/admin/games/{Id:guid}/checkpoints"
+@rendermode InteractiveServer
+@using CoachHoopsAI.Admin.Helpers
+@using CoachHoopsAI.Admin.Models
+@using CoachHoopsAI.Admin.Services
+@inject IGameSessionApiClient Games
+@inject IGameCheckpointApiClient Checkpoints
+
+<PageTitle>Checkpoints</PageTitle>
+
+<div class="mb-3">
+    <a href="@($"/admin/games/{Id}")">&larr; Game</a>
+</div>
+
+<h1>Checkpoints</h1>
+
+@if (_loading)
+{
+    <div class="alert alert-info" role="status">Loading checkpoints...</div>
+}
+else if (_notFound)
+{
+    <div class="alert alert-warning" role="alert">Game not found.</div>
+}
+else if (_loadError is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        <strong>Could not load checkpoints.</strong>
+        <div>@_loadError</div>
+        <button class="btn btn-sm btn-outline-danger mt-2" @onclick="LoadAsync">Retry</button>
+    </div>
+}
+else if (_game is not null)
+{
+    <p class="text-muted mb-3" id="game-summary">
+        @_game.HomeTeamName (Home) vs @_game.AwayTeamName (Away) &middot; @_game.GameDate.ToString("yyyy-MM-dd")
+        &middot; @DisplayFormatting.DescribeGameFormat(_game.GameFormat)<br />
+        My team: <strong>@_game.MyTeamName</strong> (@_game.MyTeam)
+    </p>
+
+    @if (_message is not null)
+    {
+        <div class="alert alert-success" role="status" id="checkpoint-message">@_message</div>
+    }
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@_error</div>
+    }
+    @if (_apiErrors is { Count: > 0 })
+    {
+        <div class="alert alert-danger" role="alert">
+            <strong>Please correct the following:</strong>
+            <ul class="mb-0">
+                @foreach (var message in _apiErrors)
+                {
+                    <li>@message</li>
+                }
+            </ul>
+        </div>
+    }
+    @if (_conflict is not null)
+    {
+        <div class="alert alert-warning" role="alert" id="checkpoint-conflict">
+            <strong>@_conflict.Title</strong> @_conflict.Detail
+            @if (_conflict.ExistingCheckpoint is { } existing)
+            {
+                <div class="mt-1">
+                    Saved at @Moment(existing): @_game.HomeTeamName @existing.HomeScore - @existing.AwayScore @_game.AwayTeamName.
+                </div>
+                <button type="button" class="btn btn-sm btn-warning mt-2" id="edit-existing" disabled="@_saving" @onclick="() => BeginEdit(existing)">
+                    Edit that checkpoint
+                </button>
+            }
+        </div>
+    }
+
+    <div class="card mb-4">
+        <div class="card-body">
+            <h2 class="h5 card-title">@(_editing is null ? "Add checkpoint" : $"Correct checkpoint at {Moment(_editing)}")</h2>
+
+            <EditForm EditContext="_editContext" OnValidSubmit="SubmitAsync" FormName="CheckpointForm">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                @* While a save, period-end confirmation, or correction is in flight, every
+                   input and action inside is disabled (a disabled fieldset disables all of
+                   its controls, including the box-score inputs). *@
+                <fieldset id="cp-fields" disabled="@_saving" aria-busy="@(_saving ? "true" : "false")" class="border-0 p-0 m-0">
+
+                <div class="row g-3">
+                    <div class="col-6 col-md-3">
+                        <label for="cp-period" class="form-label fw-semibold">Period</label>
+                        <InputSelect id="cp-period" @bind-Value="_form.Period" class="form-select">
+                            @foreach (var period in PeriodOptions)
+                            {
+                                <option value="@period">@PeriodLabel(period)</option>
+                            }
+                        </InputSelect>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label for="cp-clock" class="form-label fw-semibold">Clock remaining</label>
+                        <InputText id="cp-clock" @bind-Value="_form.Clock" class="form-control" placeholder="m:ss" autocomplete="off"
+                                   disabled="@EditingPeriodEnd" />
+                        @if (EditingPeriodEnd)
+                        {
+                            <div class="form-text">A period-end checkpoint stays at 0:00; its period can be corrected.</div>
+                        }
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label for="cp-home" class="form-label fw-semibold">@_game.HomeTeamName <span class="text-muted fw-normal">(Home)</span> @MyTeamBadge("Home")</label>
+                        <InputNumber id="cp-home" @bind-Value="_form.HomeScore" class="form-control" min="0" />
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label for="cp-away" class="form-label fw-semibold">@_game.AwayTeamName <span class="text-muted fw-normal">(Away)</span> @MyTeamBadge("Away")</label>
+                        <InputNumber id="cp-away" @bind-Value="_form.AwayScore" class="form-control" min="0" />
+                    </div>
+                </div>
+
+                <details class="mt-3" open="@_statsOpen" id="cp-stats">
+                    <summary class="fw-semibold">Box score (optional)</summary>
+                    <div class="form-text mb-2">
+                        Cumulative counts so far. Fill in only what you track - blank counts stay unknown.
+                        Points, when entered, must match the score.
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0" style="max-width: 32rem">
+                            <thead>
+                                <tr><th></th><th>@_game.HomeTeamName</th><th>@_game.AwayTeamName</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var field in CheckpointTeamStatsDto.Fields)
+                                {
+                                    <tr>
+                                        <td class="small">@field.Label</td>
+                                        <td>
+                                            <input type="number" min="0" class="form-control form-control-sm" aria-label="@($"Home {field.Label}")"
+                                                   value="@field.Get(_form.HomeStats)" @onchange="e => field.Set(_form.HomeStats, ParseCount(e.Value))" />
+                                        </td>
+                                        <td>
+                                            <input type="number" min="0" class="form-control form-control-sm" aria-label="@($"Away {field.Label}")"
+                                                   value="@field.Get(_form.AwayStats)" @onchange="e => field.Set(_form.AwayStats, ParseCount(e.Value))" />
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
+
+                <div class="mt-3 d-flex flex-wrap align-items-center gap-2">
+                    @if (_editing is null)
+                    {
+                        <button type="submit" class="btn btn-primary" id="save-checkpoint" disabled="@_saving">Save checkpoint</button>
+                        @if (_game.PeriodEndCaptureEnabled)
+                        {
+                            <button type="button" class="btn btn-success" id="confirm-period-end" disabled="@_saving" @onclick="ConfirmPeriodEndAsync">
+                                Confirm end of @PeriodLabel(_form.Period)
+                            </button>
+                        }
+                    }
+                    else
+                    {
+                        <button type="submit" class="btn btn-primary" id="save-correction" disabled="@_saving">Save correction</button>
+                        <button type="button" class="btn btn-outline-secondary" id="cancel-edit" disabled="@_saving" @onclick="CancelEdit">Cancel</button>
+                    }
+                    @if (_saving)
+                    {
+                        <span class="text-muted small" id="cp-saving" role="status">Saving...</span>
+                    }
+                </div>
+                </fieldset>
+                @if (_editing is null && !_game.PeriodEndCaptureEnabled)
+                {
+                    <div class="form-text mt-2" id="period-end-off">
+                        Period-end confirmation is off for this game. Save a 0:00 checkpoint manually, or
+                        <a href="@($"/admin/games/{Id}")">turn it on in the game settings</a>.
+                    </div>
+                }
+            </EditForm>
+        </div>
+    </div>
+
+    <h2 class="h5">Saved checkpoints</h2>
+    @if (_checkpoints.Count == 0)
+    {
+        <div class="alert alert-secondary">No checkpoints yet.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-striped table-sm align-middle" id="checkpoint-list">
+                <thead>
+                    <tr>
+                        <th>Period</th>
+                        <th>Clock</th>
+                        <th>@_game.HomeTeamName <span class="text-muted fw-normal">(Home)</span></th>
+                        <th>@_game.AwayTeamName <span class="text-muted fw-normal">(Away)</span></th>
+                        <th>My team</th>
+                        <th>Source</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var c in _checkpoints)
+                    {
+                        <tr data-checkpoint-id="@c.Id" class="@(c.Id == _editing?.Id ? "table-active" : null)">
+                            <td>@PeriodLabel(c.Timing.CurrentPeriod)</td>
+                            <td>@DisplayFormatting.FormatClock(c.Timing.ClockRemainingSeconds)</td>
+                            <td>@c.HomeScore</td>
+                            <td>@c.AwayScore</td>
+                            <td>@MyTeamMargin(c)</td>
+                            <td>
+                                @(c.Source == "PeriodEnd" ? "Period end" : "Manual")
+                                @if (c.CorrectedUtc is not null)
+                                {
+                                    <span class="badge text-bg-secondary ms-1">corrected</span>
+                                }
+                                @if (c.HomeStats.HasAnyValue || c.AwayStats.HasAnyValue)
+                                {
+                                    <span class="badge text-bg-light ms-1">box score</span>
+                                }
+                            </td>
+                            <td>
+                                <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_saving" @onclick="() => BeginEdit(c)">Edit</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private GameSessionDto? _game;
+    private List<GameCheckpointDto> _checkpoints = new();
+    private CheckpointFormModel _form = new();
+    private EditContext _editContext = new(new CheckpointFormModel());
+    private GameCheckpointDto? _editing;
+    private Guid? _loadedId;
+
+    private bool _loading = true;
+    private bool _notFound;
+    private bool _saving;
+    private bool _statsOpen;
+    private string? _loadError;
+    private string? _message;
+    private string? _error;
+    private List<string>? _apiErrors;
+    private ApiConflictException? _conflict;
+
+    private bool EditingPeriodEnd => _editing?.Source == "PeriodEnd";
+
+    // Every regulation period plus overtime periods up to one past the latest one used.
+    private IEnumerable<int> PeriodOptions
+    {
+        get
+        {
+            var regulation = _game!.GameFormat.RegulationPeriods;
+            var highest = _checkpoints.Select(c => c.Timing.CurrentPeriod).Append(_form.Period).Append(regulation).Max();
+            return Enumerable.Range(1, Math.Max(highest, regulation) + 1);
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedId == Id) return;
+        _loadedId = Id;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _loadError = null;
+        try
+        {
+            _game = await Games.GetAsync(Id);
+            if (_game is null)
+            {
+                _notFound = true;
+                return;
+            }
+
+            _checkpoints = (await Checkpoints.ListAsync(Id))?.ToList() ?? new();
+            StartNewEntry(_checkpoints.Count > 0 ? NextPeriodAfter(_checkpoints[^1]) : 1);
+        }
+        catch (Exception ex)
+        {
+            _loadError = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ReloadCheckpointsAsync() =>
+        _checkpoints = (await Checkpoints.ListAsync(Id))?.ToList() ?? new();
+
+    private Task SubmitAsync() => SaveAsync(source: _editing is null ? "Manual" : null);
+
+    // Confirming a period end saves a 0:00 checkpoint for the selected period with the
+    // score entered now, as one action. If it does not go through (client validation,
+    // API validation, conflict, or a network error), the clock the coach had typed is
+    // put back, so nothing they entered is lost.
+    private async Task ConfirmPeriodEndAsync()
+    {
+        if (_saving) return;
+
+        var typedClock = _form.Clock;
+        _form.Clock = "0:00";
+        if (!_editContext.Validate() || !await SaveAsync(source: "PeriodEnd"))
+            _form.Clock = typedClock;
+    }
+
+    // Returns true when the checkpoint was saved or corrected. While a request is in
+    // flight the form is disabled (_saving), and a second submission is ignored here
+    // as well, in case one reaches the handler anyway (e.g. a double click racing the
+    // re-render). On any failure the form keeps every entered value.
+    private async Task<bool> SaveAsync(string? source)
+    {
+        if (_saving) return false;
+
+        _saving = true;
+        ClearMessages();
+        try
+        {
+            // Built before the first await: the request is a snapshot of the form.
+            var request = _form.ToRequest(source);
+
+            if (_editing is not null)
+            {
+                var corrected = await Checkpoints.CorrectAsync(Id, _editing.Id, request);
+                _message = $"Corrected the checkpoint at {Moment(corrected)}.";
+                await ReloadCheckpointsAsync();
+                StartNewEntry(_form.Period);
+                return true;
+            }
+
+            var alreadySaved = _checkpoints.Select(c => c.Id).ToHashSet();
+            var saved = await Checkpoints.SaveAsync(Id, request);
+            _message = alreadySaved.Contains(saved.Id)
+                ? $"Already saved - {Moment(saved)} has exactly this data."
+                : source == "PeriodEnd"
+                    ? $"End of {PeriodLabel(saved.Timing.CurrentPeriod)} confirmed: {_game!.HomeTeamName} {saved.HomeScore} - {saved.AwayScore} {_game.AwayTeamName}."
+                    : $"Saved the checkpoint at {Moment(saved)}.";
+            await ReloadCheckpointsAsync();
+
+            // Keep the cumulative score and counts for the next entry; after a period
+            // end, move on to the next period.
+            if (source == "PeriodEnd")
+                _form.Period = saved.Timing.CurrentPeriod + 1;
+            _form.Clock = null;
+            _editContext.MarkAsUnmodified();
+            return true;
+        }
+        catch (ApiValidationException ex)
+        {
+            _apiErrors = ex.Errors.SelectMany(e => e.Value).Distinct().ToList();
+        }
+        catch (ApiConflictException ex)
+        {
+            _conflict = ex;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+
+        return false;
+    }
+
+    private void BeginEdit(GameCheckpointDto checkpoint)
+    {
+        if (_saving) return;
+        ClearMessages();
+        _editing = checkpoint;
+        SetForm(CheckpointFormModel.FromCheckpoint(checkpoint));
+    }
+
+    private void CancelEdit()
+    {
+        if (_saving) return;
+        ClearMessages();
+        StartNewEntry(_form.Period);
+    }
+
+    private void StartNewEntry(int period)
+    {
+        _editing = null;
+        SetForm(new CheckpointFormModel { Period = period });
+    }
+
+    // A new model needs a new EditContext (it also re-creates the form markup).
+    private void SetForm(CheckpointFormModel form)
+    {
+        _form = form;
+        _editContext = new EditContext(_form);
+        _statsOpen = _form.HasStats;
+    }
+
+    private int NextPeriodAfter(GameCheckpointDto last) =>
+        last.Timing.ClockRemainingSeconds == 0 ? last.Timing.CurrentPeriod + 1 : last.Timing.CurrentPeriod;
+
+    private void ClearMessages()
+    {
+        _message = null;
+        _error = null;
+        _apiErrors = null;
+        _conflict = null;
+    }
+
+    private string PeriodLabel(int period) => DisplayFormatting.PeriodLabel(period, _game!.GameFormat);
+
+    private string Moment(GameCheckpointDto c) =>
+        $"{PeriodLabel(c.Timing.CurrentPeriod)} {DisplayFormatting.FormatClock(c.Timing.ClockRemainingSeconds)}";
+
+    private RenderFragment? MyTeamBadge(string side) => _game!.MyTeam == side
+        ? @<span class="badge text-bg-primary ms-1">My team</span>
+        : null;
+
+    // The coach's perspective only - the stored scores are always Home/Away.
+    private string MyTeamMargin(GameCheckpointDto c)
+    {
+        var mine = _game!.MyTeam == "Home" ? c.HomeScore : c.AwayScore;
+        var theirs = _game.MyTeam == "Home" ? c.AwayScore : c.HomeScore;
+        return mine == theirs ? "Tied" : mine > theirs ? $"Up {mine - theirs}" : $"Down {theirs - mine}";
+    }
+
+    private static int? ParseCount(object? value) =>
+        int.TryParse(value?.ToString(), out var n) ? n : null;
+}

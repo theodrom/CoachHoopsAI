@@ -18,4 +18,5 @@ public sealed class GameSessionRequestDto
     public string? City { get; init; }
     public string? NeutralSite { get; init; }
     public List<string>? Officials { get; init; }
+    public bool? PeriodEndCaptureEnabled { get; init; }
 }

@@ -29,4 +29,10 @@ public sealed class GameSessionDto
     public string NeutralSite { get; init; } = "Unknown";
 
     public List<string> Officials { get; init; } = new();
+
+    /// <summary>M4B: confirm each period end with a 0:00 checkpoint (default on).</summary>
+    public bool PeriodEndCaptureEnabled { get; init; } = true;
+
+    /// <summary>True once the game has a checkpoint: the format's time structure can no longer change.</summary>
+    public bool FormatLocked { get; init; }
 }

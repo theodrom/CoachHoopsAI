@@ -46,6 +46,12 @@ public sealed class GameSessionFormModel
     /// <summary>One official per line.</summary>
     public string? OfficialsText { get; set; }
 
+    /// <summary>M4B: confirm each period end with a 0:00 checkpoint. On by default; the per-game opt-out.</summary>
+    public bool PeriodEndCaptureEnabled { get; set; } = true;
+
+    /// <summary>Read-only: the game has checkpoints, so the format's time structure is fixed.</summary>
+    public bool FormatLocked { get; set; }
+
     public bool HasOptionalDetails =>
         !string.IsNullOrWhiteSpace(Competition)
         || !string.IsNullOrWhiteSpace(Season)
@@ -68,7 +74,8 @@ public sealed class GameSessionFormModel
         NeutralSite = NeutralSite,
         Officials = (OfficialsText ?? "")
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .ToList()
+            .ToList(),
+        PeriodEndCaptureEnabled = PeriodEndCaptureEnabled
     };
 
     public static GameSessionFormModel FromSession(GameSessionDto s) => new()
@@ -89,6 +96,8 @@ public sealed class GameSessionFormModel
         VenueName = s.VenueName,
         City = s.City,
         NeutralSite = s.NeutralSite,
-        OfficialsText = string.Join("\n", s.Officials)
+        OfficialsText = string.Join("\n", s.Officials),
+        PeriodEndCaptureEnabled = s.PeriodEndCaptureEnabled,
+        FormatLocked = s.FormatLocked
     };
 }

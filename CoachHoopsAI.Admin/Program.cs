@@ -19,6 +19,7 @@ void ConfigureApiClient(HttpClient client)
 
 builder.Services.AddHttpClient<IAnalysisApiClient, AnalysisApiClient>(ConfigureApiClient);
 builder.Services.AddHttpClient<IGameSessionApiClient, GameSessionApiClient>(ConfigureApiClient);
+builder.Services.AddHttpClient<IGameCheckpointApiClient, GameCheckpointApiClient>(ConfigureApiClient);
 
 var app = builder.Build();
 

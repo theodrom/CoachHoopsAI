@@ -17,6 +17,7 @@ It allows users to:
 - View coaching suggestions and diagnostics
 - Trigger new analyses from the UI
 - Create, list, and edit game sessions (M4A)
+- Capture, list, and correct game checkpoints, including period-end confirmation (M4B)
 
 ---
 
@@ -34,12 +35,19 @@ It allows users to:
 - **Analysis List**: Paginated, filterable list of all analyses
 - **Analysis Details**: View problem tags, suggestions, diagnostics, applied rules profile, **season, and location** for a single analysis; rules-profile names are reformatted for display (e.g. `Amateur_Default` shows as `Amateur (Default)`)
 - **New Analysis Form**: captures raw box-score stats (made/attempted counts, not percentages) for Team and Opponent, plus Game Format (regulation/overtime structure) and Game Timing (current period, clock remaining) - both required, alongside Level and the existing metadata fields
-- **Games (M4A)**: set up and edit game sessions. These screens cover game setup and editing only. Checkpoints and the game review come in later milestones.
+- **Games (M4A)**: set up and edit game sessions. The game review comes in a later milestone (M4C).
   - `/admin/games` - list of games, newest date first, showing Home, Away, and My team; **New game** button
   - `/admin/games/new` - quick tip-off entry. Required fields come first: **Home team**, **Away team**, **My team** (Home/Away radio buttons labelled with the typed team names, no default, so the coach must pick), **Game date** (prefilled with today in the browser's local time zone, editable for past games), and **Game format** (defaults to 4x10, OT 5). Competition, season, venue, city, neutral site (Unknown/Yes/No), and officials (one per line) sit in a collapsed **More details (optional)** section.
   - `/admin/games/{id}` - reopens the same form for editing, showing the Game ID. The optional section opens automatically if it already has data. Saving keeps the same ID.
   - API validation errors (400 `ValidationProblemDetails`) are listed above the form.
-- **API Integration**: Uses `IAnalysisApiClient` and `IGameSessionApiClient` to call the backend
+  - *(M4B)* **Confirm period ends** checkbox (on by default) is the per-game opt-out from period-end capture. It is not tied to any competition level, so the coach decides. Once the game has a checkpoint, the period count and lengths are disabled, with the note "The game format is locked after the first checkpoint. If the format is wrong, create a replacement game and re-enter its checkpoints." The format name and every other detail stay editable. A `409` from the API is shown as an error.
+- **Checkpoints (M4B)**: `/admin/games/{id}/checkpoints`, linked from the game page and from each row of the games list.
+  - Form: **Period** (Q1-Q4, H1/H2, or P1..Pn by format, then OT1, OT2, ...), **Clock remaining** (`m:ss`), and the **Home** and **Away** scores (the coach's side is badged **My team**). A collapsed **Box score (optional)** table holds the 14 cumulative counts per side; blank counts stay unknown.
+  - **Save checkpoint** saves the chosen moment. **Confirm end of Q*n*** saves a 0:00 checkpoint for the selected period (overtime too) with the entered score, then moves the form on to the next period. It is shown only when period-end capture is on; otherwise a note links to the game settings.
+  - Repeating a save with the same data reports "Already saved". Different data at a taken moment shows the saved checkpoint with an **Edit that checkpoint** button.
+  - While a save, period-end confirmation, or correction is in flight, the whole form (inputs, box score, Save/Confirm/Cancel) and the Edit buttons are disabled, and "Saving..." is shown. The handler also ignores a second submission. The form re-enables when the request finishes. On a validation error, conflict, or network failure every entered value stays in place (a failed period-end confirmation also puts back the clock the coach had typed), so the coach can fix or retry without retyping.
+  - **Saved checkpoints** table, in game order: period, clock, Home and Away scores, the My-team margin ("Up 3", "Down 10", "Tied"), and the source (Manual / Period end), with "corrected" and "box score" badges. **Edit** loads a checkpoint for an explicit correction. A period-end checkpoint keeps its 0:00 clock, though its period can be corrected.
+- **API Integration**: Uses `IAnalysisApiClient`, `IGameSessionApiClient`, and `IGameCheckpointApiClient` to call the backend. A `409` `ProblemDetails` becomes `ApiConflictException`, carrying the existing checkpoint when the API names one.
 - **Blazor Server**: Real-time UI updates, no client-side build required
 
 ---

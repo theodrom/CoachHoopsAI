@@ -59,6 +59,7 @@ else
                         <td>@(game.Competition ?? "-")</td>
                         <td>
                             <a class="btn btn-sm btn-outline-primary" href="@($"/admin/games/{game.Id}")">Open</a>
+                            <a class="btn btn-sm btn-outline-secondary" href="@($"/admin/games/{game.Id}/checkpoints")">Checkpoints</a>
                         </td>
                     </tr>
                 }

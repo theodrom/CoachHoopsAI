@@ -28,7 +28,10 @@ else if (_form is not null)
 {
     @if (!IsNew)
     {
-        <p class="text-muted small">Game ID: <code>@Id</code></p>
+        <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+            <span class="text-muted small">Game ID: <code>@Id</code></span>
+            <a class="btn btn-sm btn-outline-primary" href="@($"/admin/games/{Id}/checkpoints")">Checkpoints</a>
+        </div>
     }
 
     @if (Created && _savedMessage is null)
@@ -95,18 +98,24 @@ else if (_form is not null)
         <fieldset class="mt-3">
             <legend class="form-label fw-semibold fs-6 mb-1">Game format</legend>
             <div class="form-text mt-0 mb-2">The structure of this game. Independent of competition level.</div>
+            @if (_form.FormatLocked)
+            {
+                <div class="form-text mt-0 mb-2" id="format-locked-note">
+                    The game format is locked after the first checkpoint. If the format is wrong, create a replacement game and re-enter its checkpoints.
+                </div>
+            }
             <div class="row g-3">
                 <div class="col-6 col-md-3">
                     <label for="reg-periods" class="form-label">Regulation periods</label>
-                    <InputNumber id="reg-periods" @bind-Value="_form.GameFormat.RegulationPeriods" class="form-control" />
+                    <InputNumber id="reg-periods" @bind-Value="_form.GameFormat.RegulationPeriods" class="form-control" disabled="@_form.FormatLocked" />
                 </div>
                 <div class="col-6 col-md-3">
                     <label for="reg-minutes" class="form-label">Period length (min)</label>
-                    <InputNumber id="reg-minutes" @bind-Value="_form.GameFormat.RegulationPeriodMinutes" class="form-control" />
+                    <InputNumber id="reg-minutes" @bind-Value="_form.GameFormat.RegulationPeriodMinutes" class="form-control" disabled="@_form.FormatLocked" />
                 </div>
                 <div class="col-6 col-md-3">
                     <label for="ot-minutes" class="form-label">Overtime length (min)</label>
-                    <InputNumber id="ot-minutes" @bind-Value="_form.GameFormat.OvertimePeriodMinutes" class="form-control" />
+                    <InputNumber id="ot-minutes" @bind-Value="_form.GameFormat.OvertimePeriodMinutes" class="form-control" disabled="@_form.FormatLocked" />
                 </div>
                 <div class="col-6 col-md-3">
                     <label for="format-name" class="form-label">Format name (optional)</label>
@@ -114,6 +123,15 @@ else if (_form is not null)
                 </div>
             </div>
         </fieldset>
+
+        <div class="form-check mt-3">
+            <InputCheckbox id="period-end-capture" @bind-Value="_form.PeriodEndCaptureEnabled" class="form-check-input" />
+            <label for="period-end-capture" class="form-check-label">Confirm period ends</label>
+            <div class="form-text mt-0">
+                Saves a 0:00 checkpoint with the score each time you confirm a period is over. Turn off for games
+                where it is unnecessary (e.g. EasyBasket). Manual checkpoints are always available.
+            </div>
+        </div>
 
         <details class="mt-4" open="@_optionalOpen">
             <summary class="fw-semibold">More details (optional)</summary>
@@ -286,6 +304,10 @@ else if (_form is not null)
         catch (ApiValidationException ex)
         {
             _apiErrors = ex.Errors.SelectMany(e => e.Value).Distinct().ToList();
+        }
+        catch (ApiConflictException ex)
+        {
+            _error = ex.Message;
         }
         catch (Exception ex)
         {

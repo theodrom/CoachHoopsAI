@@ -98,6 +98,12 @@ public sealed class GameSessionApiClient(HttpClient http) : IGameSessionApiClien
                 throw new ApiValidationException(problem.Errors);
         }
 
+        if (resp.StatusCode == HttpStatusCode.Conflict)
+        {
+            // M4B: e.g. a format change on a game that already has checkpoints.
+            return await ApiResponses.ReadOrThrowAsync<GameSessionDto>(resp, cancellationToken);
+        }
+
         if (!resp.IsSuccessStatusCode)
         {
             var body = await resp.Content.ReadAsStringAsync(cancellationToken);
