@@ -23,6 +23,12 @@ It defines the concepts, language, and deterministic rules used to analyze games
 - GameFormat, GameTiming (a game's structure and current position; see `Docs/03-domain-and-rules.md`)
 - Suggestion
 
+### Game sessions (M4A)
+
+- `GameSession` - a tracked game: a stable `Id`, timestamps, and `Details`
+- `GameSessionDetails` - Home/Away team names, `MyTeam` (a `TeamSide`, stored explicitly and never inferred from a name), `GameDate`, `GameFormat`, optional competition/season/venue/city, `NeutralSite`, and officials. `MyTeamName`/`OpponentTeamName` are derived from the side.
+- `TeamSide` (`Home`/`Away`) and `NeutralSiteStatus` (`Unknown`/`Yes`/`No` - `Unknown` is distinct from `No`)
+
 ### Enums
 
 - Level

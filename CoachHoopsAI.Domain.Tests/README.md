@@ -20,6 +20,10 @@ Unit tests for `CoachHoopsAI.Domain` - the rules engine and the `GameFormat`/`Ga
 - `GameTiming.ElapsedGameTime`/`RegulationProgress`/`IsOvertime`/`OvertimeNumber`
   across regulation (start of game, mid-period, halftime, end of regulation) and
   overtime (OT1 start, OT2 underway), plus a defensive clamp check.
+- `GameSessionDetails` (M4A): `MyTeamName`/`OpponentTeamName`/`OpponentSide`
+  follow the stored `MyTeam` side for both Home and Away, a team-name edit keeps
+  the side, identical Home/Away names still resolve roles by side, and
+  `NeutralSite` defaults to `Unknown` with no officials.
 
 ## Testing boundary
 
