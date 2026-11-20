@@ -16,7 +16,8 @@ The current version (**V3.1.0**) includes:
 - **history retrieval and search endpoints**
 - **Blazor Admin UI for browsing analyses, suggestions, and diagnostics**
 - game format and game timing captured per analysis, alongside raw box-score inputs (made/attempted counts, not percentages)
-- automated unit and integration tests across the Domain, Application, Infrastructure, and API layers
+- automated unit and integration tests across the Domain, Application, Infrastructure, API, and Persistence layers
+- **game sessions (M4A)**: create a game at tip-off with just the two teams, My team, the date, and the format, then reopen it later to add venue, competition, season, or officials under the same game ID (`/api/game-sessions`, Admin **Games** page)
 
 ---
 
@@ -93,6 +94,17 @@ AI suggestions are generated using a real LLM via the OpenAI Responses API.
 - Suggestions are returned as structured JSON (schema enforced)
 - AI is isolated behind an interface and can be swapped or disabled
 - A fake AI client remains available for development and testing
+
+### Game Sessions (M4A)
+
+A game session is one game a coach is tracking. It gets a stable ID when it is created, before any analysis exists.
+
+- Required: Home team, Away team, My team (stored as the Home/Away side, so renaming a team never changes it), game date, game format
+- Optional: competition, season, venue, city, neutral site (Unknown/Yes/No), officials
+- Editable later; the ID never changes
+- Not linked to analyses yet. Checkpoints come in M4B.
+
+See [Docs/ADR-0005-game-sessions.md](Docs/ADR-0005-game-sessions.md).
 
 ### Analysis History (V2.1)
 

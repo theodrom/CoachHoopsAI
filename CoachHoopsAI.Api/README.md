@@ -68,7 +68,7 @@ populated from what was actually submitted/used for that analysis (`season`/
 
 ### Game sessions *(M4A)*
 
-`GameSessionsController` handles creating, listing, opening, and editing a game a coach is tracking.
+`GameSessionsController` handles creating, listing, opening, and editing a game a coach is tracking. Full field list: `Docs/02-api-contracts.md`.
 
 | Method | Route | Result |
 |--------|-------|--------|

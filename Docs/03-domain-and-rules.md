@@ -5,6 +5,7 @@
 - TeamStats (raw box-score counts: made/attempted shooting, rebounds, assists, turnovers, steals, blocks, fouls - not percentages)
 - GameFormat (regulation periods/length, overtime length - the structure of a specific game)
 - GameTiming (current period, clock remaining - where the game currently stands)
+- GameSession / GameSessionDetails, TeamSide, NeutralSiteStatus (a tracked game - M4A, see below)
 - ProblemTag
 - Level
 - Suggestion
@@ -24,6 +25,27 @@ regulation; `RegulationPeriods + 1` is OT1, `+2` is OT2, and so on. Overtime
 state (`IsOvertime`, `OvertimeNumber`) is always derived from `CurrentPeriod`
 and `RegulationPeriods` - there is no separate overtime flag that could
 contradict it.
+
+### Game sessions (Milestone 4A)
+
+`CoachHoopsAI.Domain.GameSessions` defines a game a coach is tracking:
+
+- `GameSession`: `Id`, `CreatedUtc`, `UpdatedUtc`, and `Details`. The Id is
+  assigned on creation and never changes.
+- `GameSessionDetails`: the coach-editable part. It holds `HomeTeamName`,
+  `AwayTeamName`, `MyTeam` (a `TeamSide`), `GameDate` (`DateOnly`),
+  `GameFormat`, the optional `Competition`/`Season`/`VenueName`/`City`,
+  `NeutralSite` (a `NeutralSiteStatus`), and `Officials`.
+- `TeamSide`: `Home` | `Away`. `MyTeam` is stored as a side, never as a name, so
+  it stays correct when a team is renamed. `OpponentSide`, `MyTeamName`, and
+  `OpponentTeamName` are derived from it.
+- `NeutralSiteStatus`: `Unknown` | `Yes` | `No`. `Unknown` (not recorded) is
+  distinct from `No`. A neutral-site game still has designated Home and Away
+  teams.
+
+A game session carries a `GameFormat` but no `Level`. The two stay independent,
+as above. Game sessions hold no stats, timing, or findings yet. See
+`Docs/ADR-0005-game-sessions.md`.
 
 ## Rules Engine
 

@@ -37,6 +37,25 @@ Validation occurs at the API boundary.
   GameTiming together, so it runs at the request level rather than on either
   object's own validator.
 
+## Game sessions (`GameSessionRequest`, M4A)
+
+Applies to both `POST /api/game-sessions` and `PUT /api/game-sessions/{id}`.
+
+- `HomeTeamName`, `AwayTeamName`: required (not blank), at most 80 characters.
+  They **may be identical** (e.g. two squads of the same club). The sides are
+  told apart by role, and `MyTeam` is a side, not a name.
+- `MyTeam`: required, and must be `Home` or `Away` (case-insensitive). Numeric
+  strings such as `"0"` are rejected.
+- `GameDate`: required, year `>= 1900`. Past and future dates are allowed.
+- `GameFormat`: required. It is validated by the same `GameFormatDtoValidator`
+  as analysis requests (see GameFormat above). There is no timing on a game
+  session, so the clock-vs-period cross-field rule does not apply.
+- `NeutralSite`: optional. If present, it must be `Yes`, `No`, or `Unknown`
+  (case-insensitive).
+- `Competition` at most 120 characters, `Season` 20, `VenueName` 120,
+  `City` 80.
+- `Officials`: at most 10 non-blank names, each at most 80 characters.
+
 ## Philosophy
 
 Validation enforces:

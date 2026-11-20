@@ -13,7 +13,7 @@ CoachHoopsAI follows a strict layered architecture.
 
 ### Admin UI (Blazor)
 
-- Presentation layer for browsing analyses, suggestions, and diagnostics
+- Presentation layer for browsing analyses, suggestions, and diagnostics, and for setting up and editing game sessions
 - Calls API via HTTP client
 - Launched with API using VS Code compound config
 
@@ -31,6 +31,7 @@ CoachHoopsAI follows a strict layered architecture.
 - Deterministic rules
 - Rule thresholds via RulesProfile
 - Owns `GameFormat` and `GameTiming` (a game's structure and current position - see `Docs/03-domain-and-rules.md`)
+- Owns `GameSession`/`GameSessionDetails` (a tracked game: teams, explicit My-team side, date, format, optional metadata - M4A)
 - No infrastructure or configuration binding
 
 ### Infrastructure
@@ -41,7 +42,7 @@ CoachHoopsAI follows a strict layered architecture.
 
 ### Persistence
 
-- Owns the EF Core `DbContext` and analysis-history entities
+- Owns the EF Core `DbContext`, the analysis-history entities (append-only), and the game-session entity (mutable, M4A)
 - Implements the repository interfaces defined in Application
 - Backed by SQL Server
 

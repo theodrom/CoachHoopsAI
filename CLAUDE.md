@@ -18,13 +18,17 @@ Repository-specific instructions for AI-assisted development on CoachHoopsAI.
   (172 + 16 + 15 + 68 across the four test projects below). Treat this as a
   dated snapshot, not a permanent expected count - re-run rather than
   trusting this number as it ages.
-- Four test projects, no mocking framework, hand-written fakes only:
+- M4A game sessions are complete. The solution has 350 passing tests.
+- Five test projects, no mocking framework, hand-written fakes only:
   - `CoachHoopsAI.Domain.Tests` - `StatRulesEngine` rules/boundaries,
     `GameFormat`/`GameTiming`, and the M2 calculated-metrics calculators
     (`CalculatedMetricsCalculator`, `GameCalculatedMetricsCalculator`).
   - `CoachHoopsAI.Application.Tests` - `GameAnalysisService`/`AnalysisHistoryService` orchestration and persisted-record building, via fakes for the rules engine, LLM client, profile provider, and repository.
   - `CoachHoopsAI.Api.Tests` - request/response mapping (`AnalyzeGameMappings`) and FluentValidation validators.
   - `CoachHoopsAI.Infrastructure.Tests` - the internal-identifier leak filter and `ModelName` on `OpenAiSuggestionClientHttp`, against a faked HTTP transport - **no real OpenAI calls**.
+  - `CoachHoopsAI.Persistence.Tests` - `GameSessionRepository` and the
+    game-session EF mapping against **in-memory SQLite** (`EnsureCreated`;
+    SQL Server migrations are not run).
   - See `Docs/09-testing.md` and each project's own README for detail; do not duplicate that detail here.
 
 ## Before making changes
@@ -191,6 +195,10 @@ facts derived from raw stats, never rounded internally, never folded into
   retired with no replacement tag (its trigger was score margin only, never
   pace; `EstimatedPace` deliberately not wired in).
 - **M4** - sessions/snapshots.
+  - **M4A (complete)** - game sessions. See "Milestone 4A" below.
+  - **M4B (next)** - checkpoint storage, period-end capture, and rules for
+    game-format edits once checkpoints exist.
+  - **M4C** - coach-facing game review template.
 - **M5** - LLM/Admin integration built on the above.
 
 ## Next steps (M3)
@@ -541,6 +549,35 @@ full-game one. That trigger was deliberately left as-is rather than expanded
 into timing-aware logic - fixing it properly would mean threading
 `GameFormat`/`GameTiming` through `StatRulesEngine.Evaluate` for every rule,
 not a single-slice change.
+
+## Milestone 4A - implemented architecture
+
+Full detail is in `Docs/ADR-0005-game-sessions.md`, `Docs/02-api-contracts.md`
+("Game sessions"), and `Docs/06-validation.md`.
+
+- Domain: `CoachHoopsAI.Domain.GameSessions` - `GameSession` (`Id`,
+  `CreatedUtc`, `UpdatedUtc`, `Details`), `GameSessionDetails`, `TeamSide`
+  (`Home`/`Away`), `NeutralSiteStatus` (`Unknown`/`Yes`/`No`).
+- **My team is an explicit stored side**, never a name and never display
+  order. `MyTeamName`/`OpponentTeamName` are derived on read. Do not
+  reintroduce "team vs opponent" name fields as the source of truth for
+  sessions.
+- `NeutralSite` `Unknown` is distinct from `No`, and an omitted value means
+  `Unknown`. A neutral-site game still has a designated Home and Away team.
+- Session enums are persisted **by name** (`HasConversion<string>()`), unlike
+  `ProblemTag`'s ordinal JSON in analysis history.
+- Sessions reuse `GameFormat` and `GameFormatDtoValidator` and have **no
+  `Level`**. `GameDate` is a `DateOnly`; Admin prefills it with the browser's
+  local date via a collocated JS module.
+- Persistence: a mutable `GameSessions` table (migration
+  `20261120171329_AddGameSessions`). `Analyses` stays append-only and is **not
+  linked** to sessions yet.
+- API: `POST`/`GET`/`GET {id}`/`PUT {id}` on `/api/game-sessions`. `PUT` is a
+  full, last-write-wins replacement with no concurrency token, and any
+  game-format edit is currently accepted (M4B must define format-edit rules
+  once checkpoints exist).
+- Admin: `/admin/games`, `/admin/games/new`, `/admin/games/{id}`, used for
+  setup and editing only.
 
 ## Decisions that must survive a fresh conversation
 

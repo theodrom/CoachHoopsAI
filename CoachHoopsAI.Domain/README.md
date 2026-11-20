@@ -28,6 +28,7 @@ It defines the concepts, language, and deterministic rules used to analyze games
 - `GameSession` - a tracked game: a stable `Id`, timestamps, and `Details`
 - `GameSessionDetails` - Home/Away team names, `MyTeam` (a `TeamSide`, stored explicitly and never inferred from a name), `GameDate`, `GameFormat`, optional competition/season/venue/city, `NeutralSite`, and officials. `MyTeamName`/`OpponentTeamName` are derived from the side.
 - `TeamSide` (`Home`/`Away`) and `NeutralSiteStatus` (`Unknown`/`Yes`/`No` - `Unknown` is distinct from `No`)
+- See `Docs/03-domain-and-rules.md` and `Docs/ADR-0005-game-sessions.md`
 
 ### Enums
 
