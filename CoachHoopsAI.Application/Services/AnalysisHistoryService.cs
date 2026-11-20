@@ -65,7 +65,14 @@ namespace CoachHoopsAI.Application.Services
         // stayed in plain turnover-count terms rather than migrating to
         // TurnoverRate (M2B) - a deliberate product decision, not an oversight -
         // see Docs/03-domain-and-rules.md.
-        private const string RulesetVersion = "1.11";
+        // Bumped to 1.12: PaceControlProblem is retired with no replacement tag -
+        // its trigger (absolute score margin >= a hardcoded 15 points) read no
+        // possessions, tempo, or timing data at all, and also fired for a team
+        // leading by 15 or more. The margin itself is still reported unchanged as
+        // GameDiagnostics.PointsDiff. EstimatedPace (M2C) is deliberately not
+        // wired in as a replacement. Records written under 1.11 or earlier may
+        // still contain ordinal 12 and are left as stored.
+        private const string RulesetVersion = "1.12";
         private const string PromptVersion = "v2.0";
 
         public AnalysisHistoryService(IGameAnalysisService analysisService, IAnalysisRepository repo)

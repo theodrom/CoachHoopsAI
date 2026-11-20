@@ -12,9 +12,10 @@ Repository-specific instructions for AI-assisted development on CoachHoopsAI.
 - Milestone 2 (calculated numerical basketball metrics - M2A team metrics,
   M2B possession/cross-team metrics, M2C live estimated pace) is complete on
   `main`. Not yet tagged.
-- Verified 2026-09-20: `dotnet build CoachHoopsAI.sln` succeeds with no
-  errors; `dotnet test CoachHoopsAI.sln` passes 267 tests, 0 failed
-  (170 + 14 + 15 + 68 across the four test projects below). Treat this as a
+- Verified 2026-11-20 (after the `PaceControlProblem` retirement, ruleset
+  `1.12`): `dotnet build CoachHoopsAI.sln` succeeds with no errors;
+  `dotnet test CoachHoopsAI.sln` passes 271 tests, 0 failed
+  (172 + 16 + 15 + 68 across the four test projects below). Treat this as a
   dated snapshot, not a permanent expected count - re-run rather than
   trusting this number as it ages.
 - Four test projects, no mocking framework, hand-written fakes only:
@@ -148,16 +149,23 @@ facts derived from raw stats, never rounded internally, never folded into
   reviews. `LegacyPercentageBridge` itself is not deleted, since it remains
   intentional M1 scaffolding per the rule above until a milestone decision
   says otherwise, not something to remove opportunistically mid-review.
-- `GameFormat`/`GameTiming` are captured and persisted but are **intentionally
-  not yet consumed** by the rules engine, diagnostics, or the LLM prompt.
+- `GameFormat`/`GameTiming` are **captured as inputs only**: required on
+  every API request and carried on `GameAnalysisInput`, but **not saved in
+  analysis records**. `AnalysisHistoryService`'s `InputJson` snapshot covers
+  level, rules profile, metadata, notes, and both `TeamStats` only, and no
+  entity column or migration stores format/timing, so historical analyses
+  cannot be re-evaluated for timing-aware metrics such as `EstimatedPace`.
+  They are also **intentionally not yet consumed** by the rules engine,
+  diagnostics, or the LLM prompt.
 
 ## Milestone roadmap
 
 - **M2** - calculated numerical basketball metrics (facts derived from raw
   stats). Complete: M2A, M2B, M2C.
-- **M3 (in progress)** - interpretation/findings/rules grounded in M2's
-  calculated metrics. Judgments and thresholds belong here, not M2. Slices
-  landed: `LowEffectiveFieldGoalPercentage`, `LowFreeThrowRate` (replaces
+- **M3 (in progress; tag review complete)** - interpretation/findings/rules
+  grounded in M2's calculated metrics. Judgments and thresholds belong here,
+  not M2. The review of every pre-existing `ProblemTag` is **complete** as of
+  ruleset `1.12`. Slices landed: `LowEffectiveFieldGoalPercentage`, `LowFreeThrowRate` (replaces
   `LackOfPaintPressure`'s trigger), `OffensiveEfficiencyProblem` (refined
   in place - same tag, `OffensiveRating`-based, no score-margin gate),
   `TooManyThreePointAttempts` (refined in place - same tag, rate-based
@@ -179,14 +187,17 @@ facts derived from raw stats, never rounded internally, never folded into
   `TurnoverProblem` refined in place (same tag - same defect and fix shape as
   `FoulsProblem`: sound differential, under-inclusive alone, an absolute
   turnover-count condition added alongside it; deliberately not migrated to
-  `TurnoverRate`, a coach-facing product decision).
+  `TurnoverRate`, a coach-facing product decision), `PaceControlProblem`
+  retired with no replacement tag (its trigger was score margin only, never
+  pace; `EstimatedPace` deliberately not wired in).
 - **M4** - sessions/snapshots.
 - **M5** - LLM/Admin integration built on the above.
 
 ## Next steps (M3)
 
-Eleven slices complete, all in `Docs/03-domain-and-rules.md`'s "Findings
-(Milestone 3)" section for full rationale:
+Twelve slices complete, completing the M3 tag review, all in
+`Docs/03-domain-and-rules.md`'s "Findings (Milestone 3)" section for full
+rationale:
 
 - `LowEffectiveFieldGoalPercentage` (`StatRulesEngine`) flags a low team
   effective field-goal % (M2A), gated on a minimum field-goal-attempts sample
@@ -377,15 +388,40 @@ Eleven slices complete, all in `Docs/03-domain-and-rules.md`'s "Findings
   general concern, not something this refinement closes.
   `FoulsHighCountToFlag`'s five per-level values are explicit project
   defaults chosen for this review, not a universal coaching standard.
-- `AnalysisHistoryService.RulesetVersion` was bumped nine times across these
-  eleven slices (`1.2` -> `1.3` for `LowFreeThrowRate`, `1.3` -> `1.4` for
+- `PaceControlProblem` is **retired with no replacement tag** (ruleset
+  `1.12`). Its trigger (`Math.Abs(team.Points - opponent.Points) >= 15`,
+  hardcoded, bypassing `RulesProfile`) read only the score margin - no
+  possessions, tempo, or timing - so it never measured pace or either team's
+  control of it, and being absolute it also fired for a team **leading** by
+  15+. The margin is still reported unchanged as `GameDiagnostics.PointsDiff`
+  (persisted and sent to the LLM), so nothing was lost. The enum member
+  (ordinal `12`), its name (API string), and its Admin label are kept for
+  historical records; new analyses never emit it or send it to the LLM.
+  **`EstimatedPace` remains a descriptive metric and was deliberately not
+  wired in as a replacement**: `StatRulesEngine.Evaluate` has no
+  `GameFormat`/`GameTiming` (its two-argument metrics call always yields
+  `EstimatedPace == null`), and a future "fast"/"slow" finding needs both a
+  **meaningful comparison baseline** and **sufficient data**. On baseline:
+  pace is one shared game-level value, so team-vs-opponent comparison is
+  meaningless; its unit is possessions per team scaled to *this format's*
+  regulation length (per 40 for 4x10, per 48 for 4x12), so one number means
+  different tempos across formats; `GameFormat` is independent of `Level`;
+  and there is no calibrated per-level norm, saved team history (M4), or
+  coach-stated target tempo. On data: pace is extrapolated with no minimum
+  sample, so early live values swing wildly (2 possessions per side after 30
+  seconds of a 4x10 game reads as 160). Even with both in place, a tempo
+  finding must describe measured tempo against that baseline only - never
+  claim either team "controlled" the pace.
+- `AnalysisHistoryService.RulesetVersion` was bumped ten times across these
+  twelve slices (`1.2` -> `1.3` for `LowFreeThrowRate`, `1.3` -> `1.4` for
   `OffensiveEfficiencyProblem`, `1.4` -> `1.5` for `TooManyThreePointAttempts`,
   `1.5` -> `1.6` for `LowDefensiveReboundPercentage`, `1.6` -> `1.7` for
   `PerimeterDefenseProblem`'s retirement, `1.7` -> `1.8` for
   `InteriorDefenseProblem`'s retirement/replacement, `1.8` -> `1.9` for
   `TransitionDefenseProblem`'s retirement, `1.9` -> `1.10` for
   `FoulsProblem`'s refinement, `1.10` -> `1.11` for `TurnoverProblem`'s
-  refinement) to mark each change.
+  refinement, `1.11` -> `1.12` for `PaceControlProblem`'s retirement) to mark
+  each change.
 
 `OpponentHotFromThree` was reviewed against the same criteria and found
 already sound: a measured opponent shooting result gated on a minimum
@@ -466,16 +502,17 @@ Further M3 work should keep introducing findings grounded in M2's calculated
 metrics (`TeamCalculatedMetrics`/`GameCalculatedMetrics`), not on the legacy
 `LegacyPercentageBridge` percentages most of `StatRulesEngine` still uses.
 
-Before adding new findings, review the existing `ProblemTag` set
-(`CoachHoopsAI.Domain.Enums`) against what the current box-score model can
-actually establish. Several remaining tags still claim causes the raw stats
-don't fully support - `RulesProfile` itself already labeled the fields behind
-the now-retired `InteriorDefenseProblem` and `TransitionDefenseProblem` as
-proxies before this review retired both. In particular:
-**`EstimatedPace` (M2C) measures tempo, but does not by itself establish
-`PaceControlProblem`** - turning a tempo number into a "pace is a problem"
-judgment needs a threshold/interpretation layer on top, which is M3 scope,
-not something M2 already did.
+**The M3 review of the existing `ProblemTag` set is complete** (ruleset
+`1.12`): every tag that existed before M3 was checked against what the
+current box-score model can actually establish, and each was refined in
+place, found sound, replaced, or retired - see the summary table in
+`Docs/03-domain-and-rules.md` ("M3 tag review - complete"). New findings
+should be held to the same standard: describe a measured result, never an
+asserted cause. **`EstimatedPace` (M2C) measures tempo and stays a
+descriptive metric** - no finding reads it today, and a "fast"/"slow"
+judgment must not be added until a meaningful comparison baseline and
+sufficient live-sample data exist (see the `PaceControlProblem` entry
+above).
 
 Two input edge cases surfaced during the M2 review are open questions, not
 confirmed defects or completed fixes - worth a decision before M3 relies on

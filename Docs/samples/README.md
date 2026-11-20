@@ -207,7 +207,9 @@ Keeping this file accurate is critical for maintaining confidence in rule evolut
 
 ## Versioning
 
-Current ruleset version: **1.2**
-
-(If/when rules change significantly, introduce a new ruleset version and update this README accordingly.)
+This README does not track the ruleset version. The current version is
+`AnalysisHistoryService.RulesetVersion` (`CoachHoopsAI.Application`), and the
+history of each change is in `Docs/03-domain-and-rules.md` ("Findings
+(Milestone 3)"). When a rule change affects a sample's expected tags, update
+that sample's entry above in the same change.
 

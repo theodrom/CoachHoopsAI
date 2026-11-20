@@ -66,6 +66,12 @@ are calculated server-side from made/attempted counts where needed.
   is "High three-point share with low three-point percentage." The enum
   name/ordinal in this API response is unchanged; only its documented meaning
   differs from its literal wording.
+  Retired tags (`LackOfPaintPressure`, `DefensiveReboundProblem`,
+  `PerimeterDefenseProblem`, `InteriorDefenseProblem`,
+  `TransitionDefenseProblem`, `PaceControlProblem`) are never emitted by new
+  analyses, but their names are unchanged and may still appear in historical
+  analysis records. The score margin that the retired `PaceControlProblem`
+  used to flag is still returned as `diagnostics.pointsDiff`.
 - `suggestions`: `{ offense: [...], defense: [...], other: [...] }`, each item `{ suggestion, reason }`
 - `diagnostics`: `{ pointsDiff, turnoversDiff, offensiveReboundsDiff, defensiveReboundsDiff, threePointPctDiff, threePointAttemptsDiff, foulsDiff, teamFieldGoalPercentage, opponentFieldGoalPercentage, fieldGoalPctDiff, appliedRulesProfile }`
 

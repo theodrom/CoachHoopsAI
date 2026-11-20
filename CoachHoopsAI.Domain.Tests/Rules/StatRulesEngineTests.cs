@@ -1440,17 +1440,22 @@ public class StatRulesEngineTests
     {
         // Locks the persistence-sensitive ordinals around PerimeterDefenseProblem
         // (retired ruleset 1.7), InteriorDefenseProblem (retired ruleset 1.8), and
-        // TransitionDefenseProblem (retired ruleset 1.9) - AnalysisRecord.ProblemTagsJson
-        // stores these as raw ints, so retiring a tag must never shift its own
-        // ordinal or its neighbors'. Includes the two earlier retirements (ruleset
-        // 1.3/1.6) for the same reason, plus the newly appended replacement tag's
-        // ordinal.
+        // TransitionDefenseProblem (retired ruleset 1.9), and PaceControlProblem
+        // (retired ruleset 1.12) - AnalysisRecord.ProblemTagsJson stores these as
+        // raw ints, so retiring a tag must never shift its own ordinal or its
+        // neighbors'. Includes the two earlier retirements (ruleset 1.3/1.6) for
+        // the same reason, plus the newly appended replacement tags' ordinals.
+        // 11-14 lock PaceControlProblem and its immediate neighbors.
         Assert.Equal(5, (int)ProblemTag.LackOfPaintPressure);
         Assert.Equal(6, (int)ProblemTag.DefensiveReboundProblem);
         Assert.Equal(7, (int)ProblemTag.OpponentHotFromThree);
         Assert.Equal(8, (int)ProblemTag.PerimeterDefenseProblem);
         Assert.Equal(9, (int)ProblemTag.InteriorDefenseProblem);
         Assert.Equal(10, (int)ProblemTag.TransitionDefenseProblem);
+        Assert.Equal(11, (int)ProblemTag.FoulsProblem);
+        Assert.Equal(12, (int)ProblemTag.PaceControlProblem);
+        Assert.Equal(13, (int)ProblemTag.LowEffectiveFieldGoalPercentage);
+        Assert.Equal(14, (int)ProblemTag.LowFreeThrowRate);
         Assert.Equal(15, (int)ProblemTag.LowDefensiveReboundPercentage);
         Assert.Equal(16, (int)ProblemTag.HighOpponentEffectiveFieldGoalPercentage);
     }
@@ -1836,18 +1841,41 @@ public class StatRulesEngineTests
         Assert.Equal(tags.Distinct().Count(), tags.Count);
     }
 
+    // Milestone 3: PaceControlProblem's old trigger
+    // (Math.Abs(team.Points - opponent.Points) >= 15, hardcoded) read only the
+    // score margin - no possessions, tempo, or timing data - and, being absolute,
+    // also fired for a team leading by 15+. Retired as of ruleset 1.12 with no
+    // replacement tag; the margin is still reported as GameDiagnostics.PointsDiff.
+    // These cases replace the old score-margin boundary test: every margin that
+    // used to emit the tag, in either direction, must now emit nothing for it.
+
     [Theory]
-    [InlineData(14, false)] // |margin| just below the hardcoded 15-point threshold
-    [InlineData(15, true)]  // at threshold
-    [InlineData(20, true)]  // above threshold
-    public void Evaluate_PointMargin_Boundary(int margin, bool expectTag)
+    [InlineData(15)]   // 15-point lead - exactly the old threshold, our team ahead
+    [InlineData(-15)]  // 15-point deficit - exactly the old threshold, our team behind
+    [InlineData(40)]   // far beyond the old threshold, ahead
+    [InlineData(-40)]  // far beyond the old threshold, behind
+    public void Evaluate_LargeScoreMargin_NoLongerTriggersRetiredPaceControlProblem(int margin)
     {
         var opponent = HealthyOpponent();
         var team = Healthy() with { Points = opponent.Points + margin };
 
         var tags = _engine.Evaluate(team, opponent, _profile);
 
-        Assert.Equal(expectTag, tags.Contains(ProblemTag.PaceControlProblem));
+        Assert.DoesNotContain(ProblemTag.PaceControlProblem, tags);
+    }
+
+    [Fact]
+    public void Evaluate_FifteenPointLeadOnOtherwiseHealthyStats_ReturnsNoTags()
+    {
+        // The retired rule used to flag a comfortable lead as a "problem." With
+        // every other stat at its healthy baseline, a 15-point lead must now
+        // produce no findings at all - not just no PaceControlProblem.
+        var opponent = HealthyOpponent();
+        var team = Healthy() with { Points = opponent.Points + 15 };
+
+        var tags = _engine.Evaluate(team, opponent, _profile);
+
+        Assert.Empty(tags);
     }
 
     [Fact]

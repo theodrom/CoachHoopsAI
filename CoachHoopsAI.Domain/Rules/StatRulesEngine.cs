@@ -272,8 +272,23 @@ namespace CoachHoopsAI.Domain.Rules
 
 
             // Game Control
-            if (Math.Abs(team.Points - opponent.Points) >= 15)
-                tags.Add(ProblemTag.PaceControlProblem);
+            // Retired as of ruleset 1.12 - StatRulesEngine no longer triggers
+            // PaceControlProblem. Its old trigger
+            // (Math.Abs(team.Points - opponent.Points) >= 15, hardcoded, bypassing
+            // RulesProfile entirely) read only the score margin - no possessions,
+            // tempo, or timing data at all - so it never measured pace, let alone
+            // which team "controlled" it. Because it used the absolute margin, it
+            // also fired when our own team was winning by 15 or more, labeling a
+            // comfortable lead a "problem." Retired outright with no replacement
+            // tag: the score margin itself is still reported unchanged as
+            // GameDiagnostics.PointsDiff (and still reaches the LLM prompt that way),
+            // so no information is lost. EstimatedPace (M2C) is deliberately NOT
+            // wired in as a substitute - this method has no GameFormat/GameTiming
+            // access, and even with it, a "fast"/"slow" judgment needs a meaningful
+            // comparison baseline and a sufficient live sample that do not exist
+            // today. The enum member and Admin mapping are kept, never removed, so
+            // already-persisted analysis records keep displaying correctly. See
+            // Docs/03-domain-and-rules.md.
 
 
             return tags;

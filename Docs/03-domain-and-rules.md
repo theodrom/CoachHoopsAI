@@ -181,6 +181,11 @@ and keeps working exactly as before; it simply cannot produce `EstimatedPace`
 (always `null` on that path) since it is never given a `GameFormat`/
 `GameTiming` - no dummy timing is substituted to force a value.
 
+`EstimatedPace` is not read by `StatRulesEngine` or any finding. The retired
+`PaceControlProblem` tag never used it (its trigger was score margin only).
+See that tag's section under Findings for why no "fast"/"slow" finding
+replaced it.
+
 M2C completes the currently planned Milestone 2 numerical layer (M2A + M2B +
 M2C). No further calculated-metrics slices are currently planned; the next
 Milestone 2 area (`Docs/README.md` roadmap) is interpretation (M3).
@@ -1285,6 +1290,102 @@ neither needed the `TooManyThreePointAttempts`/`OurShootingInefficiency`
 style substitution. No Admin-label or LLM-prompt change was made;
 `ExposesInternalIdentifier` (the leak filter) needs no change either, since
 it already checks every tag's raw `tag.ToString()` generically.
+
+### `PaceControlProblem` (retired, no replacement)
+
+**Old trigger:**
+
+```text
+Math.Abs(team.Points - opponent.Points) >= 15   // hardcoded, not in RulesProfile
+```
+
+**What data this trigger actually reads:** `team.Points` and
+`opponent.Points` - nothing else. It read no possession estimate, no
+`EstimatedPace`, and no `GameFormat`/`GameTiming` (which
+`StatRulesEngine.Evaluate` does not receive at all). A score margin is not a
+tempo measurement: a 15-point game can be played at any pace, and a game at
+an unusual pace can be close. The name also claimed *control* - that one
+team dictated the tempo - which no box-score field can establish. Because
+the trigger used the **absolute** margin, it fired just as readily when our
+own team was winning by 15 or more, labeling a comfortable lead a "problem."
+Its threshold was also hardcoded, bypassing `RulesProfile`, so it applied
+identically at every level.
+
+**Decision: retired outright, no replacement tag.** The score margin itself
+is already reported, unchanged, as `GameDiagnostics.PointsDiff` - persisted
+in `DiagnosticsJson` and sent to the LLM prompt - so retiring the tag loses no
+information. A margin-only tag would restate that diagnostic as a finding
+with no added evidence, the same redundancy test that retired
+`PerimeterDefenseProblem` and `TransitionDefenseProblem`.
+
+- `StatRulesEngine` no longer triggers `PaceControlProblem` under any input,
+  for a lead or a deficit of any size. The enum member is kept, never removed,
+  so existing analysis records that contain it (persisted as the raw ordinal
+  `12`) keep resolving to "Pace Control Problem" instead of `Unknown(12)` in
+  Admin. Its name is unchanged, so the API's string representation
+  (`"PaceControlProblem"`) and history filtering on `12` behave as before.
+- No `RulesProfile` field existed for this trigger, so none was removed.
+- `AnalysisHistoryService.RulesetVersion` was bumped (`1.11` -> `1.12`).
+  Records written under `1.11` or earlier may still contain ordinal `12` and
+  are left exactly as stored.
+- New analyses never pass the tag to the LLM, so the bare
+  `PaceControlProblem` identifier no longer reaches the prompt.
+
+**Why `EstimatedPace` was not wired in as a replacement.** `EstimatedPace`
+(M2C) is a **descriptive** tempo measurement and stays one:
+
+- *The engine can't compute it.* `StatRulesEngine.Evaluate(team, opponent,
+  profile)` has no `GameFormat`/`GameTiming`, and its two-argument
+  `GameCalculatedMetricsCalculator.Calculate` call always yields
+  `EstimatedPace == null`. Threading timing through `Evaluate` is an
+  engine-wide change affecting every rule, not a single-slice one.
+- *There is no meaningful baseline to call a pace "fast" or "slow."* Pace is
+  one shared value for the game, so a team-vs-opponent comparison is
+  meaningless. Its unit is possessions per team scaled to **this format's**
+  regulation length (per 40 minutes for 4x10, per 48 for 4x12, per 32 for
+  8x4), so one fixed number means different tempos in different formats, and
+  `GameFormat` is independent of `Level`, so a per-level threshold can't assume
+  a game length. There is no project data to calibrate a per-level norm, no
+  team history to compare against (that needs M4 sessions/snapshots), and no
+  input for a coach's intended tempo.
+- *There is not yet enough data to trust it.* Pace is extrapolated from
+  elapsed time with no minimum sample, so very early live values swing
+  wildly. For example, 2 possessions per side after 30 seconds of a 4x10 game
+  reads as a pace of 160. `GameFormat`/`GameTiming` are also not saved in
+  analysis records, so historical analyses can't be re-evaluated for pace.
+
+A future tempo finding would need, at minimum: timing passed to the rules
+engine, a minimum elapsed-time/possessions sample gate, normalization that is
+comparable across formats, and a defensible baseline (e.g. a team's own
+history or a coach-stated target). Even then it should describe the measured
+tempo relative to that baseline only - never assert that either team
+"controlled" the pace.
+
+### M3 tag review - complete
+
+With `PaceControlProblem` retired, every `ProblemTag` that existed before
+Milestone 3 has been reviewed against what `TeamStats` can actually
+establish:
+
+| Tag | Outcome |
+|---|---|
+| `TurnoverProblem` | Refined in place (absolute-count condition added) |
+| `OffensiveEfficiencyProblem` | Refined in place (`OffensiveRating`) |
+| `OurShootingInefficiency` | Sound; source migrated, wording corrected |
+| `TooManyThreePointAttempts` | Refined in place (rate-based); wording corrected |
+| `LackOfPaintPressure` | Retired; replaced by `LowFreeThrowRate` |
+| `DefensiveReboundProblem` | Retired; replaced by `LowDefensiveReboundPercentage` |
+| `OpponentHotFromThree` | Sound; source migrated |
+| `PerimeterDefenseProblem` | Retired, no replacement |
+| `InteriorDefenseProblem` | Retired; replaced by `HighOpponentEffectiveFieldGoalPercentage` |
+| `TransitionDefenseProblem` | Retired, no replacement |
+| `FoulsProblem` | Refined in place (absolute-count condition added) |
+| `PaceControlProblem` | Retired, no replacement |
+
+Plus the new `LowEffectiveFieldGoalPercentage`. The open concerns documented
+above, chiefly early-live-game confidence and the engine's lack of
+`GameFormat`/`GameTiming`, remain open and are not closed by finishing this
+review.
 
 ## Philosophy
 

@@ -13,7 +13,9 @@ plus `GameDiagnosticsCalculator`.
   client, assembles the final `GameAnalysisResult` from all three dependencies'
   outputs, and still calls the LLM client (with an empty tag collection) when no
   rules fire. These are wiring tests - rule thresholds themselves are covered in
-  `CoachHoopsAI.Domain.Tests`.
+  `CoachHoopsAI.Domain.Tests`. One exception uses the real `StatRulesEngine`: a
+  regression check that a 15-point lead or deficit never hands the retired
+  `PaceControlProblem` tag to the LLM client, while `PointsDiff` still reaches it.
 - `GameDiagnosticsCalculator.Calculate`: diff/percentage arithmetic from raw
   `TeamStats` counts, including a zero-attempts case (no divide-by-zero).
 
@@ -21,8 +23,9 @@ plus `GameDiagnosticsCalculator`.
 
 No real HTTP calls, no real OpenAI calls, no database. `IStatRulesEngine`,
 `ILlmSuggestionClient`, and `IRulesProfileProvider` are replaced with hand-written
-fakes; `GameDiagnosticsCalculator` is exercised directly since it's a pure
-static method.
+fakes (except the one real-`StatRulesEngine` regression test noted above, which
+is pure and deterministic); `GameDiagnosticsCalculator` is exercised directly
+since it's a pure static method.
 
 ## Fakes/helpers
 

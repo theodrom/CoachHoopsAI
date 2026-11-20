@@ -159,6 +159,18 @@ It defines the concepts, language, and deterministic rules used to analyze games
   something this refinement resolves. Admin label and LLM prompt wording
   were reviewed and left unchanged - "Turnover Problem" does not misname
   either branch of the expanded trigger - see `Docs/03-domain-and-rules.md`
+- `PaceControlProblem` is retired with **no replacement tag**: its old trigger
+  (absolute score margin >= a hardcoded 15 points) read no possessions, tempo,
+  or timing data, so it never measured pace or any team's control of it, and
+  being absolute it also fired for a team leading by 15+. The margin is still
+  reported as `GameDiagnostics.PointsDiff`. `EstimatedPace` (M2C) was
+  deliberately **not** wired in as a substitute: it remains a descriptive
+  metric, `StatRulesEngine.Evaluate` has no `GameFormat`/`GameTiming`, and a
+  "fast"/"slow" finding would first need a meaningful comparison baseline and
+  a sufficient sample. The `PaceControlProblem` enum member (ordinal `12`) is
+  kept, but `StatRulesEngine` no longer triggers it. This completes the M3
+  review of the pre-existing `ProblemTag` set - see
+  `Docs/03-domain-and-rules.md`
 
 ---
 

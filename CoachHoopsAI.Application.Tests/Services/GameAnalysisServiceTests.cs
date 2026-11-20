@@ -128,6 +128,30 @@ public class GameAnalysisServiceTests
         Assert.Equal("gpt-4.1-mini", result.AiModel);
     }
 
+    // PaceControlProblem was retired in ruleset 1.12 (its trigger was an absolute
+    // score margin >= 15, with no pace data at all). Uses the REAL StatRulesEngine
+    // rather than FakeStatRulesEngine, so this proves end-to-end that a new
+    // analysis with a large margin in either direction never hands the retired tag
+    // to the LLM client - while the margin itself still reaches it, unchanged, as
+    // diagnostics.PointsDiff.
+    [Theory]
+    [InlineData(95, 80)] // 15-point lead
+    [InlineData(65, 80)] // 15-point deficit
+    public async Task AnalyzeAsync_LargeScoreMargin_DoesNotSendRetiredPaceControlProblemToLlm(int teamPoints, int opponentPoints)
+    {
+        var llmClient = new FakeLlmSuggestionClient();
+        var sut = new GameAnalysisService(new StatRulesEngine(), llmClient, new FakeRulesProfileProvider());
+        var team = Stats(teamPoints);
+        var opponent = Stats(opponentPoints);
+
+        var result = await sut.AnalyzeAsync(Input(team, opponent));
+
+        Assert.Equal(1, llmClient.CallCount);
+        Assert.DoesNotContain(ProblemTag.PaceControlProblem, llmClient.LastTags!);
+        Assert.DoesNotContain(ProblemTag.PaceControlProblem, result.ProblemTags!);
+        Assert.Equal(teamPoints - opponentPoints, llmClient.LastDiagnostics!.PointsDiff);
+    }
+
     [Fact]
     public async Task AnalyzeAsync_NoTagsDetected_StillCallsLlmClientWithEmptyTagCollection()
     {

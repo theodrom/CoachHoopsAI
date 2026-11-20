@@ -32,7 +32,7 @@ public sealed class ProblemTagDto
         9 => "Interior Defense Problem", // retired ruleset 1.8 onward - StatRulesEngine no longer triggers this; kept for historical records
         10 => "Transition Defense Problem", // retired ruleset 1.9 onward - StatRulesEngine no longer triggers this; kept for historical records
         11 => "Fouls Problem",
-        12 => "Pace Control Problem",
+        12 => "Pace Control Problem", // retired ruleset 1.12 onward - StatRulesEngine no longer triggers this; kept for historical records
         13 => "Low Effective Field Goal Percentage",
         14 => "Low Free Throw Rate",
         15 => "Low Defensive Rebound Percentage",

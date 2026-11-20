@@ -6,10 +6,13 @@ Unit tests for `CoachHoopsAI.Domain` - the rules engine and the `GameFormat`/`Ga
 
 ## What's covered
 
-- `StatRulesEngine.Evaluate`: all 12 current rules, boundary cases (`>=` thresholds
+- `StatRulesEngine.Evaluate`: all 10 current rules, boundary cases (`>=` thresholds
   exactly at/above/below the flag point) for turnover diff, opponent field-goal %,
-  fouls diff, and point margin, a "healthy stats trigger nothing" baseline, and a
-  multiple-tags-at-once case. Percentage-driven scenarios are built from exact
+  and fouls diff, a "healthy stats trigger nothing" baseline, and a
+  multiple-tags-at-once case. Retired tags (including `PaceControlProblem`, whose
+  old point-margin boundary test was replaced by regression cases showing a
+  15-point lead or deficit no longer emits it) have never-fires regression tests,
+  and `ProblemTag` ordinals 5-16 are locked against reordering. Percentage-driven scenarios are built from exact
   made/attempted ratios (e.g. `4/16 = 0.25`), matching how the engine actually
   derives percentages via `LegacyPercentageBridge`.
 - `GameFormat.RegulationDuration` across several period/length combinations, and

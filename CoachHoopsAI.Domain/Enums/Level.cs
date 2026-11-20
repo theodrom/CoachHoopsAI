@@ -115,6 +115,18 @@ namespace CoachHoopsAI.Domain.Enums
         FoulsProblem,
 
         // Game control
+        // Retired as of ruleset 1.12 - StatRulesEngine no longer triggers this tag.
+        // Its original trigger (absolute score margin >= a hardcoded 15 points)
+        // read only the score - no possessions, tempo, or timing data - so it
+        // never measured pace or any team's control of it, and because the margin
+        // was absolute it also fired for a team leading by 15 or more. Retired
+        // outright with no replacement tag: the margin is still reported as
+        // GameDiagnostics.PointsDiff, and EstimatedPace (Milestone 2C) remains a
+        // descriptive metric only - a "fast"/"slow" finding would need a
+        // meaningful comparison baseline and a sufficient sample first. Kept
+        // defined, never removed, so already-persisted analysis records containing
+        // this ordinal (12) keep displaying correctly (see the ordinal-safety note
+        // below). See Docs/03-domain-and-rules.md for the full rationale.
         PaceControlProblem,
 
         // Offense (Milestone 3) - appended rather than grouped with the other
