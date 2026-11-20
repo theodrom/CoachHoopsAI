@@ -48,4 +48,6 @@ teams known - and complete or correct the details later.
   concurrency token yet.
 - M4B must decide how game-format edits behave once checkpoints exist (a
   checkpoint's elapsed time depends on the format in force when it was
-  captured). Today any format edit is accepted.
+  captured). Today any format edit is accepted. *(Decided in
+  `Docs/ADR-0006-game-checkpoints.md`: once a game has a checkpoint, its format's
+  time structure is locked.)*

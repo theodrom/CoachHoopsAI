@@ -32,6 +32,7 @@ CoachHoopsAI follows a strict layered architecture.
 - Rule thresholds via RulesProfile
 - Owns `GameFormat` and `GameTiming` (a game's structure and current position - see `Docs/03-domain-and-rules.md`)
 - Owns `GameSession`/`GameSessionDetails` (a tracked game: teams, explicit My-team side, date, format, optional metadata - M4A)
+- Owns `GameCheckpoint`/`CheckpointEntry`/`CheckpointRules` (the cumulative Home/Away state of a game at one moment, validated against the game's format - M4B)
 - No infrastructure or configuration binding
 
 ### Infrastructure
@@ -42,7 +43,7 @@ CoachHoopsAI follows a strict layered architecture.
 
 ### Persistence
 
-- Owns the EF Core `DbContext`, the analysis-history entities (append-only), and the game-session entity (mutable, M4A)
+- Owns the EF Core `DbContext`, the analysis-history entities (append-only), the game-session entity (mutable, M4A), and the checkpoint entity (M4B: one per game, period, and clock via a unique index, plus the format-lock guard that keeps a checkpoint from committing under a format it was not validated against)
 - Implements the repository interfaces defined in Application
 - Backed by SQL Server
 

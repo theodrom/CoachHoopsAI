@@ -55,6 +55,48 @@ Applies to both `POST /api/game-sessions` and `PUT /api/game-sessions/{id}`.
 - `Competition` at most 120 characters, `Season` 20, `VenueName` 120,
   `City` 80.
 - `Officials`: at most 10 non-blank names, each at most 80 characters.
+- `PeriodEndCaptureEnabled` *(M4B)*: optional boolean; omitted means enabled.
+- *(M4B)* The **format lock** is a stored-state rule, not request validation:
+  once the game has a checkpoint, a change to `RegulationPeriods`,
+  `RegulationPeriodMinutes`, or `OvertimePeriodMinutes` is rejected with `409`.
+  The format `Name` is not part of the lock.
+
+## Game checkpoints (`GameCheckpointRequest`, M4B)
+
+Applies to `POST /api/game-sessions/{id}/checkpoints` (save) and `PUT
+.../checkpoints/{checkpointId}` (correct).
+
+At the request (`GameCheckpointRequestValidator`):
+
+- `Timing`: required. It is validated by the same `GameTimingDtoValidator` as
+  analysis requests (`CurrentPeriod >= 1`, `ClockRemainingSeconds >= 0`).
+- `HomeScore`, `AwayScore`: required, `>= 0`. `0`-`0` is valid.
+- `HomeStats`, `AwayStats`: optional. They are validated by
+  `CheckpointTeamStatsDtoValidator`, which applies the `TeamStatsDtoValidator`
+  rules to counts that may be unknown. Every known count must be `>= 0`. Each
+  made/attempted pair (and three-pointers as a subset of field goals) is checked
+  only when both counts are known. For a fully known side it accepts and rejects
+  exactly what `TeamStatsDtoValidator` does, with the same messages.
+- **The score is authoritative**:
+  - A known `Points` count must equal that side's score.
+  - Once `FieldGoalsMade`, `ThreePointsMade`, and `FreeThrowsMade` are all known,
+    `2 x FGM + 3PM + FTM` must equal the score as well.
+  - Partial makes are not checked against the score.
+- `Source` (save only): `Manual` or `PeriodEnd` (case-insensitive), with
+  omitted meaning `Manual`. Numeric strings are rejected. `PeriodEnd` requires
+  `ClockRemainingSeconds = 0`.
+
+Against the game (`GameCheckpointService`, using the stored `GameFormat` through
+`CheckpointRules.ValidateTiming`), reported as `400` keyed `Timing`:
+
+- The clock cannot exceed the length of the period it is in: the period length
+  in regulation, the overtime length in overtime. Overtime is open-ended (OT1,
+  OT2, ...), as `GameTiming` defines it.
+- A period-end checkpoint stays at 0:00 when corrected.
+
+Stored-state conflicts, reported as `409`, are covered in `Docs/02-api-contracts.md`:
+an occupied moment with different data, and period-end capture turned off.
+Checkpoints are **not** required to have rising scores across the game.
 
 ## Philosophy
 

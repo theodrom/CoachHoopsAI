@@ -15,7 +15,7 @@ describes each document — see the linked pages themselves for actual content.
 8. [08-ai-integration.md](08-ai-integration.md)
 9. [09-testing.md](09-testing.md)
 10. [samples/README.md](samples/README.md)
-11. ADRs: [0001](ADR-0001-layered-architecture.md), [0002](ADR-0002-deterministic-rules-first.md), [0003](ADR-0003-configurable-rules-profiles.md), [0004](ADR-0004-game-format-timing-and-raw-stats.md), [0005](ADR-0005-game-sessions.md)
+11. ADRs: [0001](ADR-0001-layered-architecture.md), [0002](ADR-0002-deterministic-rules-first.md), [0003](ADR-0003-configurable-rules-profiles.md), [0004](ADR-0004-game-format-timing-and-raw-stats.md), [0005](ADR-0005-game-sessions.md), [0006](ADR-0006-game-checkpoints.md)
 12. Historical version snapshots: [v1-app-basics.md](v1-app-basics.md), [v2-ai-integration(current).md](v2-ai-integration(current).md), [v3-admin-ui.md](v3-admin-ui.md)
 
 ## Every document
@@ -24,7 +24,7 @@ describes each document — see the linked pages themselves for actual content.
 |---|---|
 | [00-overview.md](00-overview.md) | Project pitch and phase list |
 | [01-architecture.md](01-architecture.md) | Layer-by-layer responsibility summary |
-| [02-api-contracts.md](02-api-contracts.md) | `POST /api/game-analysis` request/response fields, analysis history, and `/api/game-sessions` |
+| [02-api-contracts.md](02-api-contracts.md) | `POST /api/game-analysis` request/response fields, analysis history, `/api/game-sessions`, and game checkpoints |
 | [03-domain-and-rules.md](03-domain-and-rules.md) | Domain concepts and the rules engine |
 | [04-rules-profiles.md](04-rules-profiles.md) | Rules Profiles rationale and mechanics |
 | [05-diagnostics.md](05-diagnostics.md) | `GameDiagnostics` fields and purpose |
@@ -37,6 +37,7 @@ describes each document — see the linked pages themselves for actual content.
 | [ADR-0003-configurable-rules-profiles.md](ADR-0003-configurable-rules-profiles.md) | Decision record: externalized thresholds |
 | [ADR-0004-game-format-timing-and-raw-stats.md](ADR-0004-game-format-timing-and-raw-stats.md) | Decision record: GameFormat/GameTiming, raw TeamStats, LegacyPercentageBridge |
 | [ADR-0005-game-sessions.md](ADR-0005-game-sessions.md) | Decision record: game sessions (M4A) - stable Id, explicit My-team side, three-state neutral site |
+| [ADR-0006-game-checkpoints.md](ADR-0006-game-checkpoints.md) | Decision record: game checkpoints (M4B) - one per moment, safe retries, period-end capture, race-safe format lock |
 | [v1-app-basics.md](v1-app-basics.md) | Historical snapshot: V1 feature checklist |
 | [v2-ai-integration(current).md](v2-ai-integration(current).md) | Historical snapshot: V2 feature checklist |
 | [v3-admin-ui.md](v3-admin-ui.md) | Historical snapshot: V3 Admin UI feature checklist |

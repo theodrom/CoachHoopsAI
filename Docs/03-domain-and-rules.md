@@ -6,6 +6,7 @@
 - GameFormat (regulation periods/length, overtime length - the structure of a specific game)
 - GameTiming (current period, clock remaining - where the game currently stands)
 - GameSession / GameSessionDetails, TeamSide, NeutralSiteStatus (a tracked game - M4A, see below)
+- GameCheckpoint / CheckpointEntry / CheckpointTeamStats, CheckpointSource (the state of a game at one moment - M4B, see below)
 - ProblemTag
 - Level
 - Suggestion
@@ -44,8 +45,41 @@ contradict it.
   teams.
 
 A game session carries a `GameFormat` but no `Level`. The two stay independent,
-as above. Game sessions hold no stats, timing, or findings yet. See
-`Docs/ADR-0005-game-sessions.md`.
+as above. See `Docs/ADR-0005-game-sessions.md`.
+
+*(M4B)* `GameSessionDetails.PeriodEndCaptureEnabled` (default `true`) is the
+coach's per-game choice to confirm period ends. `GameSession.FormatLocked` is set
+by the first checkpoint and never cleared. `AllowsFormatChangeTo(format)` is the
+format-lock rule: once locked, only a format with the same time structure
+(`GameFormat.HasSameTimeStructure`, which compares the periods, period length,
+and overtime length but not `Name`) is accepted.
+
+### Game checkpoints (Milestone 4B)
+
+`CoachHoopsAI.Domain.GameCheckpoints` defines the cumulative state of a game at
+one moment:
+
+- `GameCheckpoint`: `Id`, `GameSessionId`, `Source`, `CreatedUtc`,
+  `CorrectedUtc` (null until corrected), and `Entry`.
+- `CheckpointEntry`: what the coach records. It holds `Timing` (a `GameTiming`:
+  sequential period and clock remaining), `HomeScore`/`AwayScore`, and
+  `HomeStats`/`AwayStats`. Everything is stored per **Home/Away side**, never as
+  "my team". Value equality defines "the same data", which is what makes a
+  repeated save safe. `IsSameMomentAs` compares period and clock only.
+- `CheckpointTeamStats`: the `TeamStats` counts, field for field, but nullable.
+  `null` means not recorded; `Unknown` is the all-null instance.
+- `CheckpointSource`: `Manual` | `PeriodEnd`, persisted by name. It records how
+  the checkpoint was first captured, and a correction never changes it.
+- `CheckpointRules.ValidateTiming(timing, format)`: the period is `>= 1`, the
+  clock is a non-negative whole number of seconds, and the clock is no longer
+  than `GameTiming.CurrentPeriodLength(format)` (the regulation period length,
+  or the overtime length once `CurrentPeriod > RegulationPeriods`).
+- `CheckpointRules.InGameOrder`: period ascending, then clock remaining
+  descending. End of Q2 and start of Q3 have the same `ElapsedGameTime` but stay
+  distinct, ordered moments.
+
+Checkpoints are facts captured by the coach. They feed no rule, diagnostic, or
+LLM prompt. See `Docs/ADR-0006-game-checkpoints.md`.
 
 ## Rules Engine
 

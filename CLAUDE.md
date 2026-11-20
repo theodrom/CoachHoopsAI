@@ -18,17 +18,28 @@ Repository-specific instructions for AI-assisted development on CoachHoopsAI.
   (172 + 16 + 15 + 68 across the four test projects below). Treat this as a
   dated snapshot, not a permanent expected count - re-run rather than
   trusting this number as it ages.
-- M4A game sessions are complete. The solution has 350 passing tests.
+- M4A game sessions and M4B game checkpoints are complete. The solution has
+  504 passing test cases with the opt-in SQL Server tests enabled
+  (`COACHHOOPSAI_TEST_SQLSERVER`). Without that variable the runner reports 492
+  passed + 7 skipped. This is the **same test set**: the 7 skipped entries are 7
+  test methods (2 facts and 5 two-row theories, 12 cases when run), because
+  xUnit reports a skipped theory once instead of per data row. 492 + 12 = 504;
+  the 499 total of a skipped run is not a missing-test signal. See
+  `Docs/09-testing.md`.
 - Five test projects, no mocking framework, hand-written fakes only:
   - `CoachHoopsAI.Domain.Tests` - `StatRulesEngine` rules/boundaries,
     `GameFormat`/`GameTiming`, and the M2 calculated-metrics calculators
     (`CalculatedMetricsCalculator`, `GameCalculatedMetricsCalculator`).
   - `CoachHoopsAI.Application.Tests` - `GameAnalysisService`/`AnalysisHistoryService` orchestration and persisted-record building, via fakes for the rules engine, LLM client, profile provider, and repository.
-  - `CoachHoopsAI.Api.Tests` - request/response mapping (`AnalyzeGameMappings`) and FluentValidation validators.
+  - `CoachHoopsAI.Api.Tests` - request/response mapping (`AnalyzeGameMappings`, session and checkpoint mappings), FluentValidation validators, and (M4B) controller outcome-to-status mapping with fake services.
   - `CoachHoopsAI.Infrastructure.Tests` - the internal-identifier leak filter and `ModelName` on `OpenAiSuggestionClientHttp`, against a faked HTTP transport - **no real OpenAI calls**.
-  - `CoachHoopsAI.Persistence.Tests` - `GameSessionRepository` and the
-    game-session EF mapping against **in-memory SQLite** (`EnsureCreated`;
-    SQL Server migrations are not run).
+  - `CoachHoopsAI.Persistence.Tests` - `GameSessionRepository`,
+    `GameCheckpointRepository`, and their EF mapping against **in-memory
+    SQLite** (`EnsureCreated`), plus opt-in `SqlServer/` tests. Those run the
+    real migrations on a throwaway database, covering the first-checkpoint vs
+    format-edit race (with RCSI off and on), concurrent saves of one moment, and
+    the M4B migration on existing data. They are skipped unless
+    `COACHHOOPSAI_TEST_SQLSERVER` is set.
   - See `Docs/09-testing.md` and each project's own README for detail; do not duplicate that detail here.
 
 ## Before making changes
@@ -196,9 +207,21 @@ facts derived from raw stats, never rounded internally, never folded into
   pace; `EstimatedPace` deliberately not wired in).
 - **M4** - sessions/snapshots.
   - **M4A (complete)** - game sessions. See "Milestone 4A" below.
-  - **M4B (next)** - checkpoint storage, period-end capture, and rules for
-    game-format edits once checkpoints exist.
-  - **M4C** - coach-facing game review template.
+  - **M4B (complete)** - game checkpoints: capture, period-end confirmation,
+    corrections, and the format lock. See "Milestone 4B" below.
+  - **M4C (next)** - coach-facing game review template: a timeline and interval
+    comparison built from checkpoints.
+    - **First acceptance case** (the M4B example game: My team = Away; Q3 6:00
+      Home 40 - Away 30, then Q3 4:00 tied 44-44). Selecting those two
+      checkpoints shows **2:00 elapsed** and a **+10 swing for My team** (from
+      down 10 to tied). Elapsed time comes from `GameTiming.ElapsedGameTime`
+      under the game's (locked) format, and the swing comes from My team's
+      perspective while the stored scores stay Home/Away.
+    - **Decreasing scores**: M4B allows them, deliberately. If either side's
+      cumulative score is lower at the later checkpoint of an interval, the
+      template must prompt the coach to review those entries **before**
+      presenting points scored for that interval. It must never show a negative
+      "points scored" figure as if it were real.
 - **M5** - LLM/Admin integration built on the above.
 
 ## Next steps (M3)
@@ -573,11 +596,74 @@ Full detail is in `Docs/ADR-0005-game-sessions.md`, `Docs/02-api-contracts.md`
   `20261120171329_AddGameSessions`). `Analyses` stays append-only and is **not
   linked** to sessions yet.
 - API: `POST`/`GET`/`GET {id}`/`PUT {id}` on `/api/game-sessions`. `PUT` is a
-  full, last-write-wins replacement with no concurrency token, and any
-  game-format edit is currently accepted (M4B must define format-edit rules
-  once checkpoints exist).
-- Admin: `/admin/games`, `/admin/games/new`, `/admin/games/{id}`, used for
-  setup and editing only.
+  full, last-write-wins replacement of the details. Since M4B, a change to the
+  format's time structure returns `409` once the game has a checkpoint.
+- Admin: `/admin/games`, `/admin/games/new`, `/admin/games/{id}`.
+
+## Milestone 4B - implemented architecture
+
+Full detail is in `Docs/ADR-0006-game-checkpoints.md`, `Docs/02-api-contracts.md`
+("Game checkpoints"), and `Docs/06-validation.md`.
+
+- Domain: `CoachHoopsAI.Domain.GameCheckpoints`:
+  - `GameCheckpoint` (`Id`, `GameSessionId`, `Source`, `CreatedUtc`,
+    `CorrectedUtc`, `Entry`)
+  - `CheckpointEntry` (`Timing` as a `GameTiming`, `HomeScore`/`AwayScore`,
+    `HomeStats`/`AwayStats`)
+  - `CheckpointTeamStats` (the `TeamStats` counts, **nullable** - `null` means
+    unknown, never zero)
+  - `CheckpointSource` (`Manual`/`PeriodEnd`, by name)
+  - `CheckpointRules` (`ValidateTiming` against a `GameFormat`, `InGameOrder`)
+- Scores and stats are stored per **Home/Away side, never "my team"**. MyTeam is
+  only the coach's perspective. Period, clock, and both scores are enough; the
+  **score is authoritative** (box-score `Points` and `2*FGM+3PM+FTM`, when known,
+  must equal it).
+- **One checkpoint per game, period, and clock** (a unique index). An equal
+  repeat save returns the existing checkpoint (`200`). Different data at an
+  occupied moment is `409` with `existingCheckpoint`. Corrections are explicit
+  (`PUT`) and keep `Id`/`Source`/`CreatedUtc`.
+- Game order is period, then clock descending. End of Q2 and start of Q3 are
+  distinct moments.
+- Period-end capture is a per-game setting (`PeriodEndCaptureEnabled`, default
+  on, coach-controlled, never inferred from a level). `PeriodEnd` saves are 0:00
+  only and are rejected (`409`) when it is off; manual capture always works.
+- **Format lock.** `GameSessions.FormatLocked` is set by the first checkpoint,
+  in its transaction, and never cleared. After that, `RegulationPeriods`,
+  `RegulationPeriodMinutes`, and `OvertimePeriodMinutes` cannot change; `Name`
+  and other details can.
+  - Race safety: checkpoint writes claim the session row with
+    `UPDATE ... SET FormatLocked = 1 WHERE <format = validated format>`. No
+    match means re-validate, so a checkpoint never commits under a different
+    format.
+  - Session updates carry `FormatLocked` as an EF concurrency token, and a
+    conflict means re-read and re-check.
+  - Verified on SQL Server with RCSI off and on. Do not replace this with an
+    in-process lock, and do not drop the token or the claim's format predicate:
+    the negative-control runs showed the SQL Server tests fail without either.
+- Persistence: migration `20261120191818_AddGameCheckpoints`. Its
+  `PeriodEndCaptureEnabled` column default was hand-edited to `true` so that
+  existing games get the default.
+- API: `GET`/`POST` `/api/game-sessions/{sessionId}/checkpoints`, and
+  `GET`/`PUT` `.../checkpoints/{checkpointId}`.
+- Admin: `/admin/games/{id}/checkpoints` (Save checkpoint, Confirm end of
+  period, correction, list in game order). The game form has the period-end
+  opt-out and disables the locked format fields.
+- Confirmed implementation decisions (reviewed and kept after M4B):
+  - unknown box-score counts stay unknown (`null`), never zero
+  - the made-shots score check runs only when all three of FGM, 3PM, and FTM
+    are present
+  - a period-end checkpoint stays at 0:00 when corrected; only its period can
+    change
+- **Accepted limitation: the permanent format lock.** There is no checkpoint
+  delete and the lock is never cleared. Concrete consequence: a coach who saves
+  checkpoints under the wrong format has to **create a replacement game**, then
+  re-enter its details and checkpoints. The old game cannot be re-formatted.
+- Other known gaps, left for later milestones:
+  - whole-second clock only
+  - no rising-score check across checkpoints (M4C must flag decreases; see the
+    roadmap)
+  - last-write-wins corrections
+  - checkpoints are not linked to analyses
 
 ## Decisions that must survive a fresh conversation
 

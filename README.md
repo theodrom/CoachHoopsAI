@@ -18,6 +18,7 @@ The current version (**V3.1.0**) includes:
 - game format and game timing captured per analysis, alongside raw box-score inputs (made/attempted counts, not percentages)
 - automated unit and integration tests across the Domain, Application, Infrastructure, API, and Persistence layers
 - **game sessions (M4A)**: create a game at tip-off with just the two teams, My team, the date, and the format, then reopen it later to add venue, competition, season, or officials under the same game ID (`/api/game-sessions`, Admin **Games** page)
+- **game checkpoints (M4B)**: capture the score at any moment, or confirm each period end with one click. Fill gaps after the game and correct entries. The game format locks once checkpoints exist (`/api/game-sessions/{id}/checkpoints`, Admin **Checkpoints** page)
 
 ---
 
@@ -102,9 +103,21 @@ A game session is one game a coach is tracking. It gets a stable ID when it is c
 - Required: Home team, Away team, My team (stored as the Home/Away side, so renaming a team never changes it), game date, game format
 - Optional: competition, season, venue, city, neutral site (Unknown/Yes/No), officials
 - Editable later; the ID never changes
-- Not linked to analyses yet. Checkpoints come in M4B.
+- Not linked to analyses yet.
 
 See [Docs/ADR-0005-game-sessions.md](Docs/ADR-0005-game-sessions.md).
+
+### Game Checkpoints (M4B)
+
+A checkpoint is the cumulative state of a game at one moment: the period, the clock, and the Home and Away score. Optional cumulative box-score counts can be added, and any count left out stays unknown.
+
+- **Save checkpoint** at any period and clock. **Confirm period end** saves a 0:00 checkpoint for the selected period, including overtime, with the current score. Period-end confirmation is on by default and can be turned off per game (e.g. EasyBasket).
+- One checkpoint per game, period, and clock. Saving the same data again is safe. Saving different data at a taken moment points the coach to the existing checkpoint to correct it.
+- Checkpoints can be added out of order after the game and corrected explicitly. They are always listed in game order.
+- Scores are stored per Home/Away side. My team only changes the coach's view (e.g. "Down 10").
+- Once a game has a checkpoint, its format's periods and lengths are locked. Other game details stay editable.
+
+Routes are `/api/game-sessions/{id}/checkpoints`, and the Admin **Checkpoints** page is reachable from each game. See [Docs/ADR-0006-game-checkpoints.md](Docs/ADR-0006-game-checkpoints.md).
 
 ### Analysis History (V2.1)
 

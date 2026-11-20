@@ -154,6 +154,9 @@ Optional:
 - `neutralSite` - `"Yes"`, `"No"`, or `"Unknown"` (case-insensitive). Omitted or
   `null` means `"Unknown"`, which stays distinct from `"No"`.
 - `officials` - array of names; blank entries are dropped, names are trimmed
+- `periodEndCaptureEnabled` *(M4B)* - `true`/`false`: whether the coach confirms
+  period ends (each confirmation saves a 0:00 checkpoint). Omitted or `null` means
+  `true`, the default; `false` is the per-game opt-out.
 
 Text fields are trimmed; blank optional text is stored as `null`.
 
@@ -162,7 +165,9 @@ Text fields are trimmed; blank optional text is stored as `null`.
 `id`, `createdUtc`, `updatedUtc`, `homeTeamName`, `awayTeamName`, `myTeam`
 (`"Home"`/`"Away"`), `myTeamName`, `opponentTeamName`, `gameDate`, `gameFormat`,
 `competition`, `season`, `venueName`, `city`, `neutralSite`
-(`"Unknown"`/`"Yes"`/`"No"`), `officials`.
+(`"Unknown"`/`"Yes"`/`"No"`), `officials`,
+`periodEndCaptureEnabled`, and `formatLocked` *(M4B)* - `true` once the game has a
+checkpoint, after which the format's time structure can no longer change.
 
 `myTeamName` and `opponentTeamName` are derived from `myTeam` and the current
 team names on every read. They are not stored.
@@ -189,6 +194,95 @@ Replaces the game's details, keeping its `id` and `createdUtc`, and returns
 `200` with the updated `GameSessionResponse`. Returns `404` if the id does not
 exist. Concurrent edits are last-write-wins.
 
+*(M4B)* Once the game has a checkpoint (`formatLocked: true`), changing
+`gameFormat.regulationPeriods`, `regulationPeriodMinutes`, or
+`overtimePeriodMinutes` returns `409 Conflict` (ProblemDetails, title "The game
+format is locked.") and nothing is saved. Every other field, including
+`gameFormat.name`, stays editable. This is safe against a first checkpoint saved
+at the same moment - see `Docs/ADR-0006-game-checkpoints.md`. The lock is
+permanent (checkpoints cannot be deleted), so a game whose checkpoints were
+saved under the wrong format has to be replaced by a new game.
+
+## Game checkpoints (M4B)
+
+A checkpoint is the cumulative state of one game at one moment: a period and the
+clock remaining, the score of the designated **Home and Away** sides, and
+optional cumulative box-score counts. There is at most one checkpoint per game,
+period, and clock. All routes are scoped to a game session, and return `404` when
+the game (or the checkpoint) does not exist. See
+`Docs/ADR-0006-game-checkpoints.md`.
+
+| Method | Route | Result |
+|---|---|---|
+| `GET` | `/api/game-sessions/{sessionId}/checkpoints` | `200`, array in game order |
+| `GET` | `/api/game-sessions/{sessionId}/checkpoints/{checkpointId}` | `200` or `404` |
+| `POST` | `/api/game-sessions/{sessionId}/checkpoints` | save: `201`, `200` (already saved), `400`, `404`, `409` |
+| `PUT` | `/api/game-sessions/{sessionId}/checkpoints/{checkpointId}` | correct: `200`, `400`, `404`, `409` |
+
+### Request body (`GameCheckpointRequest` / `CreateGameCheckpointRequest`)
+
+Required:
+
+- `timing` - `{ currentPeriod, clockRemainingSeconds }`, the same GameTiming shape
+  as `POST /api/game-analysis`: sequential period (`1..regulationPeriods`, then
+  OT1, OT2, ...) and whole seconds left. Validated against the **game's own**
+  `gameFormat`.
+- `homeScore`, `awayScore` - cumulative score of the Home and Away sides (not
+  "my team"/"opponent"). The score is authoritative.
+
+Optional:
+
+- `homeStats`, `awayStats` - cumulative counts with the same 14 field names as
+  `TeamStatsDto` (`points`, `fieldGoalsMade`, ... `personalFouls`), each one
+  nullable. An omitted or `null` count is **unknown**, never zero.
+- `source` *(POST only)* - `"Manual"` (default when omitted) or `"PeriodEnd"`
+  (case-insensitive). `"PeriodEnd"` is the "Confirm period end" action: it must
+  be at `clockRemainingSeconds: 0`, and the game must have
+  `periodEndCaptureEnabled`. A correction (`PUT`) has no `source`, because the
+  original capture source is kept.
+
+### Response body (`GameCheckpointResponse`)
+
+`id`, `gameSessionId`, `timing`, `homeScore`, `awayScore`, `homeStats` and
+`awayStats` (every field present, with `null` for unknown), `source`
+(`"Manual"`/`"PeriodEnd"`), `createdUtc`, and `correctedUtc` (`null` until the
+checkpoint is first corrected).
+
+### GET .../checkpoints
+
+All checkpoints of the game in **game order**: period ascending, then clock
+remaining descending. End of Q2 (`period 2, 0`) is listed before start of Q3
+(`period 3, 600` in a 4x10 game). They share an elapsed game time but are
+different moments.
+
+### POST .../checkpoints (save)
+
+- `201 Created` with a `Location` header and the new checkpoint. The game's
+  format becomes locked (see `PUT /api/game-sessions/{id}`).
+- `200 OK` with the **existing** checkpoint when one with exactly the same data
+  (timing, scores, and stats) is already saved at that moment. A retry is safe
+  and stores nothing new.
+- `409 Conflict` when a checkpoint with **different** data holds that moment.
+  The ProblemDetails body carries `existingCheckpoint` (a
+  `GameCheckpointResponse`): edit that checkpoint with `PUT` instead.
+- `409 Conflict` for `source: "PeriodEnd"` when the game has period-end capture
+  turned off.
+- `400` for invalid input, including a clock longer than the period it is in.
+  The error is keyed `Timing` when the game's format rejects it.
+
+Concurrent saves of one moment cannot both store a checkpoint: the database's
+unique index decides. The losing request gets `200` (same data) or `409`
+(different data).
+
+### PUT .../checkpoints/{checkpointId} (correct)
+
+An explicit correction: a full replacement of `timing`, scores, and stats. It may
+move the checkpoint to another free moment. `id`, `source`, and `createdUtc` are
+kept, and `correctedUtc` is set. It returns `200` (also when nothing changed),
+or `409` with `existingCheckpoint` when another checkpoint holds the target
+moment. A period-end checkpoint must stay at `0` seconds, though its period can
+be corrected.
+
 ## Error Handling
 
 Invalid requests return:
@@ -196,5 +290,9 @@ Invalid requests return:
 - HTTP 400
 - ValidationProblemDetails (RFC 7807)
 - Field-level errors
+
+Requests that clash with stored game data (M4B: a checkpoint already at that
+moment, a locked format, or period-end capture turned off) return HTTP 409 with
+ProblemDetails (`title`, `detail`).
 
 See `Docs/06-validation.md` for the validation rules themselves.

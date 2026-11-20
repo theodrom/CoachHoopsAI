@@ -38,6 +38,7 @@ It defines the concepts, language, and deterministic rules used to analyze games
 - `CheckpointTeamStats` - the `TeamStats` counts, nullable (`null` = not recorded)
 - `CheckpointSource` (`Manual`/`PeriodEnd`)
 - `CheckpointRules` - `ValidateTiming` (period and clock against a `GameFormat`, using `GameTiming.CurrentPeriodLength` for regulation vs overtime) and `InGameOrder`
+- See `Docs/03-domain-and-rules.md` and `Docs/ADR-0006-game-checkpoints.md`
 
 ### Enums
 
