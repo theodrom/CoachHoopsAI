@@ -18,6 +18,10 @@ plus `GameDiagnosticsCalculator`.
   `PaceControlProblem` tag to the LLM client, while `PointsDiff` still reaches it.
 - `GameDiagnosticsCalculator.Calculate`: diff/percentage arithmetic from raw
   `TeamStats` counts, including a zero-attempts case (no divide-by-zero).
+- `GameSessionService` (M4A): create assigns an id and stores the session; the
+  same teams and date twice give distinct ids; adding optional metadata later
+  keeps `Id`/`CreatedUtc`; a My-team-Away game keeps that side after its team
+  is renamed; updating or getting an unknown id returns `null`.
 
 ## Testing boundary
 
@@ -34,6 +38,7 @@ All in `TestDoubles/` - hand-written, no mocking framework:
 - `FakeStatRulesEngine` - records the team/opponent/profile it was called with; returns a configured tag list
 - `FakeLlmSuggestionClient` - records what it was grounded with; returns configured suggestions
 - `FakeRulesProfileProvider` - records the level/override it was called with; returns a configured `ResolvedRulesProfile`
+- `FakeGameSessionRepository` - in-memory dictionary honoring the real repository's contract (update never changes `Id`/`CreatedUtc`; unknown id returns `false`)
 
 ## Running
 

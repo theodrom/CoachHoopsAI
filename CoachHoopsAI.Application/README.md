@@ -27,6 +27,8 @@ It coordinates rule evaluation, diagnostics calculation, rules profile resolutio
 - GameAnalysisService
 - AnalysisHistoryService *(V2.1)* — runs analysis then persists an immutable `AnalysisRecord`, stamping `RulesetVersion`/`PromptVersion`, copying `Season`/`Location` from the request metadata (`null` when not supplied), and setting `AiModel` from the model identifier reported by the `ILlmSuggestionClient` that produced the suggestions
 
+- GameSessionService *(M4A)* - creates game sessions (a new `Guid` on every create, even for the same teams and date), gets and lists them, and updates them by replacing the details while keeping `Id`/`CreatedUtc` and stamping `UpdatedUtc`. Validation happens at the API boundary.
+
 ### Rules
 
 - IRulesProfileProvider
@@ -50,6 +52,8 @@ It coordinates rule evaluation, diagnostics calculation, rules profile resolutio
 - ILlmSuggestionClient
 - IAnalysisHistoryService *(V2.1)*
 - IAnalysisRepository *(V2.1)* — implemented by `CoachHoopsAI.Persistence`
+- IGameSessionService *(M4A)*
+- IGameSessionRepository *(M4A)* - implemented by `CoachHoopsAI.Persistence` (`GameSessionRepository`)
 
 ---
 
