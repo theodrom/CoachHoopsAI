@@ -62,7 +62,8 @@ namespace CoachHoopsAI.Api.Contracts
             PersonalFouls = dto?.PersonalFouls ?? 0
         };
 
-        private static GameFormat? ToGameFormat(GameFormatDto? dto)
+        // Shared with GameSessionMappings so analyses and game sessions map GameFormat identically.
+        internal static GameFormat? ToGameFormat(GameFormatDto? dto)
         {
             if (dto == null)
                 return null;

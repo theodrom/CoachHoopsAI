@@ -66,12 +66,26 @@ include **season**, **location**, `problemTagsJson`, and `aiModel` as fields,
 populated from what was actually submitted/used for that analysis (`season`/
 `location` are `null` when not supplied).
 
+### Game sessions *(M4A)*
+
+`GameSessionsController` handles creating, listing, opening, and editing a game a coach is tracking.
+
+| Method | Route | Result |
+|--------|-------|--------|
+| `POST` | `/api/game-sessions` | `201 Created` + `Location`, new id every time |
+| `GET` | `/api/game-sessions` | paged list (`page`, `pageSize`), newest game date first |
+| `GET` | `/api/game-sessions/{id}` | `200` or `404` |
+| `PUT` | `/api/game-sessions/{id}` | full replacement of the details; id and `createdUtc` kept; `200` or `404` |
+
+`GameSessionRequestValidator` validates both create and update. It reuses `GameFormatDtoValidator`. `myTeam` (`Home`/`Away`) and `neutralSite` (`Yes`/`No`/`Unknown`, default `Unknown`) are strings on the wire, like `level` on analysis requests. `GameSessionMappings` reuses `AnalyzeGameMappings.ToGameFormat`.
+
 ---
 
 ## Validation
 
 - Manual FluentValidation invocation (v12+)
 - Nested validation for Team, Opponent, GameFormat, and GameTiming
+- Game-session requests are validated the same way, with the same 400 `ValidationProblemDetails` shape
 - Invalid requests return `ValidationProblemDetails`
 - Invalid requests never reach application logic
 

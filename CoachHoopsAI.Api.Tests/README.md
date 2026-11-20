@@ -24,6 +24,16 @@ FluentValidation validators.
   nested validation propagation, allowed `Level` values, `GameDate`/`Notes`
   bounds, GameFormat field validation, and the GameTiming cross-field
   clock-vs-period-length rule (including the overtime-vs-regulation branch).
+- `GameSessionRequestValidator` (M4A): the minimal tip-off request (two teams,
+  My team, date, format) passes; required team names, `MyTeam` (only
+  `Home`/`Away`, case-insensitive; team names and numeric strings rejected),
+  `GameDate`, and `GameFormat` (reusing `GameFormatDtoValidator`); identical
+  Home/Away names are **allowed** (regression test); `NeutralSite` values; and
+  officials/optional-text limits.
+- `GameSessionMappings` (M4A): side and neutral-site parsing (omitted neutral
+  site maps to `Unknown`, never `No`), trimming and blank-dropping, and the
+  response's stored role plus derived `MyTeamName`/`OpponentTeamName`
+  (including when both team names are identical).
 
 ## Testing boundary
 

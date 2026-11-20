@@ -28,6 +28,7 @@ builder.Services.AddScoped<IValidator<AnalyzeGameRequest>, AnalyzeGameRequestVal
 builder.Services.AddScoped<IValidator<TeamStatsDto>, TeamStatsDtoValidator>();
 builder.Services.AddScoped<IValidator<GameFormatDto>, GameFormatDtoValidator>();
 builder.Services.AddScoped<IValidator<GameTimingDto>, GameTimingDtoValidator>();
+builder.Services.AddScoped<IValidator<GameSessionRequest>, GameSessionRequestValidator>();
 
 // Domain
 builder.Services.AddSingleton<IStatRulesEngine, StatRulesEngine>();
@@ -40,6 +41,10 @@ builder.Services.AddSingleton<IRulesProfileProvider, RulesProfileProvider>();
 
 builder.Services.AddScoped<IAnalysisRepository, AnalysisRepository>();
 builder.Services.AddScoped<IAnalysisHistoryService, AnalysisHistoryService>();
+
+// Game sessions (M4A)
+builder.Services.AddScoped<IGameSessionRepository, GameSessionRepository>();
+builder.Services.AddScoped<IGameSessionService, GameSessionService>();
 
 //OpenAI Client
 builder.Services.Configure<OpenAiOptions>(builder.Configuration.GetSection("OpenAI"));
