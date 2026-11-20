@@ -8,6 +8,7 @@ namespace CoachHoopsAI.Persistence
         public CoachHoopsAIDbContext(DbContextOptions<CoachHoopsAIDbContext> options) : base(options) { }
 
         public DbSet<AnalysisRecordEntity> Analyses => Set<AnalysisRecordEntity>();
+        public DbSet<GameSessionEntity> GameSessions => Set<GameSessionEntity>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -34,6 +35,41 @@ namespace CoachHoopsAI.Persistence
             e.Property(x => x.ProblemTagsJson).IsRequired();
             e.Property(x => x.DiagnosticsJson).IsRequired();
             e.Property(x => x.SuggestionsJson).IsRequired();
+
+            ConfigureGameSessions(modelBuilder);
+        }
+
+        private static void ConfigureGameSessions(ModelBuilder modelBuilder)
+        {
+            var g = modelBuilder.Entity<GameSessionEntity>();
+
+            g.ToTable("GameSessions");
+            g.HasKey(x => x.Id);
+            g.HasIndex(x => x.GameDate);
+            g.HasIndex(x => x.CreatedUtc);
+
+            // datetime2 does not store DateTimeKind; mark values read back as UTC so they
+            // serialize with a "Z" exactly like the values returned on create.
+            g.Property(x => x.CreatedUtc).HasConversion(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+            g.Property(x => x.UpdatedUtc).HasConversion(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+
+            // Lengths match the API validator limits.
+            g.Property(x => x.HomeTeamName).IsRequired().HasMaxLength(80);
+            g.Property(x => x.AwayTeamName).IsRequired().HasMaxLength(80);
+
+            // Enums are stored by name, not ordinal, so a stored role or status can
+            // never change meaning if a member is added later.
+            g.Property(x => x.MyTeamSide).IsRequired().HasConversion<string>().HasMaxLength(16);
+            g.Property(x => x.NeutralSite).IsRequired().HasConversion<string>().HasMaxLength(16);
+
+            g.Property(x => x.GameFormatName).HasMaxLength(80);
+            g.Property(x => x.Competition).HasMaxLength(120);
+            g.Property(x => x.Season).HasMaxLength(20);
+            g.Property(x => x.VenueName).HasMaxLength(120);
+            g.Property(x => x.City).HasMaxLength(80);
+
+            // Primitive collection: EF stores it as a JSON array in a text column.
+            g.Property(x => x.Officials).IsRequired();
         }
     }
 }
