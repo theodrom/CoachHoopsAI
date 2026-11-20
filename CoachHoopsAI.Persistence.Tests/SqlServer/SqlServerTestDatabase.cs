@@ -1,0 +1,162 @@
+using System.Data.Common;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+
+namespace CoachHoopsAI.Persistence.Tests.SqlServer;
+
+// An isolated, throwaway SQL Server database for one test: created with a unique
+// name, brought up to date with the real migrations, and dropped on dispose. Opt-in:
+// these tests run only when COACHHOOPSAI_TEST_SQLSERVER holds a connection string to
+// a SQL Server instance (no database name needed), e.g.
+//   Server=localhost;Trusted_Connection=True;TrustServerCertificate=True
+// and are reported as skipped otherwise. They never touch any other database.
+public sealed class SqlServerTestDatabase : IAsyncDisposable
+{
+    public const string EnvironmentVariable = "COACHHOOPSAI_TEST_SQLSERVER";
+
+    private static string? ServerConnectionString => Environment.GetEnvironmentVariable(EnvironmentVariable);
+
+    public static bool IsConfigured => !string.IsNullOrWhiteSpace(ServerConnectionString);
+
+    public string Name { get; }
+    public string ConnectionString { get; }
+
+    private SqlServerTestDatabase(string name, string connectionString)
+    {
+        Name = name;
+        ConnectionString = connectionString;
+    }
+
+    // readCommittedSnapshot: SQL Server's default for a new database is off; the
+    // app's own development database has it on. The concurrency rules must hold
+    // either way, so the race tests run under both.
+    public static async Task<SqlServerTestDatabase> CreateAsync(bool readCommittedSnapshot, string? migrateTo = null)
+    {
+        var server = new SqlConnectionStringBuilder(ServerConnectionString) { InitialCatalog = "master" };
+        var name = $"CoachHoopsAI_Test_{Guid.NewGuid():N}";
+
+        await using (var master = new SqlConnection(server.ConnectionString))
+        {
+            await master.OpenAsync();
+            await ExecuteAsync(master, $"CREATE DATABASE [{name}]");
+            if (readCommittedSnapshot)
+                await ExecuteAsync(master, $"ALTER DATABASE [{name}] SET READ_COMMITTED_SNAPSHOT ON");
+        }
+
+        var database = new SqlServerTestDatabase(name, new SqlConnectionStringBuilder(server.ConnectionString) { InitialCatalog = name }.ConnectionString);
+
+        await using var db = database.NewContext();
+        if (migrateTo == null)
+            await db.Database.MigrateAsync();
+        else
+            await db.Database.MigrateAsync(migrateTo);
+
+        return database;
+    }
+
+    public CoachHoopsAIDbContext NewContext(params IInterceptor[] interceptors) =>
+        new(new DbContextOptionsBuilder<CoachHoopsAIDbContext>()
+            .UseSqlServer(ConnectionString)
+            .AddInterceptors(interceptors)
+            .Options);
+
+    public async Task<object?> ScalarAsync(string sql)
+    {
+        await using var connection = new SqlConnection(ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(sql, connection);
+        return await command.ExecuteScalarAsync();
+    }
+
+    public async Task ExecuteAsync(string sql)
+    {
+        await using var connection = new SqlConnection(ConnectionString);
+        await connection.OpenAsync();
+        await ExecuteAsync(connection, sql);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        SqlConnection.ClearAllPools();
+        var server = new SqlConnectionStringBuilder(ServerConnectionString) { InitialCatalog = "master" };
+        await using var master = new SqlConnection(server.ConnectionString);
+        await master.OpenAsync();
+        await ExecuteAsync(master, $"ALTER DATABASE [{Name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{Name}]");
+    }
+
+    private static async Task ExecuteAsync(DbConnection connection, string sql)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync();
+    }
+}
+
+public sealed class SqlServerFactAttribute : FactAttribute
+{
+    public SqlServerFactAttribute()
+    {
+        if (!SqlServerTestDatabase.IsConfigured)
+            Skip = $"Set {SqlServerTestDatabase.EnvironmentVariable} to a SQL Server connection string to run.";
+    }
+}
+
+public sealed class SqlServerTheoryAttribute : TheoryAttribute
+{
+    public SqlServerTheoryAttribute()
+    {
+        if (!SqlServerTestDatabase.IsConfigured)
+            Skip = $"Set {SqlServerTestDatabase.EnvironmentVariable} to a SQL Server connection string to run.";
+    }
+}
+
+// Pauses one command of a DbContext - before or after it executes - until the test
+// releases it. Lets a test stop a real repository mid-transaction (e.g. right after
+// a checkpoint save has locked the session row) and interleave another request.
+public sealed class PauseInterceptor(Func<DbCommand, bool> match, bool pauseAfterExecute) : DbCommandInterceptor
+{
+    private int _fired;
+
+    public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // The claim a checkpoint write makes on its session row: an ExecuteUpdate that
+    // sets FormatLocked.
+    public static bool IsCheckpointClaim(DbCommand c) =>
+        c.CommandText.Contains("UPDATE", StringComparison.Ordinal) && c.CommandText.Contains("[FormatLocked] = CAST(1 AS bit)", StringComparison.Ordinal);
+
+    // SaveChanges' UPDATE of a game session's details.
+    public static bool IsSessionDetailsUpdate(DbCommand c) =>
+        c.CommandText.Contains("UPDATE [GameSessions] SET", StringComparison.Ordinal);
+
+    private async Task PauseIfMatchAsync(DbCommand command)
+    {
+        if (match(command) && Interlocked.Exchange(ref _fired, 1) == 0)
+        {
+            Reached.TrySetResult();
+            await Release.Task;
+        }
+    }
+
+    public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    {
+        if (!pauseAfterExecute) await PauseIfMatchAsync(command);
+        return result;
+    }
+
+    public override async ValueTask<int> NonQueryExecutedAsync(
+        DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
+    {
+        if (pauseAfterExecute) await PauseIfMatchAsync(command);
+        return result;
+    }
+
+    public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+    {
+        if (!pauseAfterExecute) await PauseIfMatchAsync(command);
+        return result;
+    }
+}

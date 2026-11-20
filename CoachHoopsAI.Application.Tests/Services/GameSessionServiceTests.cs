@@ -1,3 +1,4 @@
+using CoachHoopsAI.Application.Models;
 using CoachHoopsAI.Application.Services;
 using CoachHoopsAI.Application.Tests.TestDoubles;
 using CoachHoopsAI.Domain.GameContext;
@@ -49,7 +50,7 @@ public class GameSessionServiceTests
         var sut = new GameSessionService(repo);
         var created = await sut.CreateAsync(MinimalDetails());
 
-        var updated = await sut.UpdateAsync(created.Id, MinimalDetails() with
+        var result = await sut.UpdateAsync(created.Id, MinimalDetails() with
         {
             VenueName = "Main Arena",
             Competition = "Division 1",
@@ -57,8 +58,9 @@ public class GameSessionServiceTests
             Officials = new[] { "A. Ref", "B. Ref" }
         });
 
-        Assert.NotNull(updated);
-        Assert.Equal(created.Id, updated!.Id);
+        Assert.Equal(GameSessionUpdateStatus.Updated, result.Status);
+        var updated = result.Session!;
+        Assert.Equal(created.Id, updated.Id);
         Assert.Equal(created.CreatedUtc, updated.CreatedUtc);
         Assert.True(updated.UpdatedUtc >= created.UpdatedUtc);
 
@@ -85,14 +87,15 @@ public class GameSessionServiceTests
     }
 
     [Fact]
-    public async Task UpdateAsync_UnknownId_ReturnsNullAndStoresNothing()
+    public async Task UpdateAsync_UnknownId_ReturnsNotFoundAndStoresNothing()
     {
         var repo = new FakeGameSessionRepository();
         var sut = new GameSessionService(repo);
 
         var result = await sut.UpdateAsync(Guid.NewGuid(), MinimalDetails());
 
-        Assert.Null(result);
+        Assert.Equal(GameSessionUpdateStatus.NotFound, result.Status);
+        Assert.Null(result.Session);
         Assert.Empty(repo.Store);
     }
 
@@ -102,5 +105,111 @@ public class GameSessionServiceTests
         var sut = new GameSessionService(new FakeGameSessionRepository());
 
         Assert.Null(await sut.GetAsync(Guid.NewGuid()));
+    }
+
+    // ---- M4B: format lock and period-end setting
+
+    private static GameSession Seed(FakeGameSessionRepository repo, bool formatLocked)
+    {
+        var session = new GameSession
+        {
+            Id = Guid.NewGuid(),
+            CreatedUtc = DateTime.UtcNow,
+            UpdatedUtc = DateTime.UtcNow,
+            FormatLocked = formatLocked,
+            Details = MinimalDetails()
+        };
+        repo.Store.Add(session.Id, session);
+        return session;
+    }
+
+    [Fact]
+    public async Task UpdateAsync_NoCheckpoints_FormatCanChange()
+    {
+        var repo = new FakeGameSessionRepository();
+        var session = Seed(repo, formatLocked: false);
+
+        var result = await new GameSessionService(repo).UpdateAsync(session.Id, MinimalDetails() with
+        {
+            GameFormat = MinimalDetails().GameFormat with { RegulationPeriodMinutes = 12 }
+        });
+
+        Assert.Equal(GameSessionUpdateStatus.Updated, result.Status);
+        Assert.Equal(12, repo.Store[session.Id].Details.GameFormat.RegulationPeriodMinutes);
+    }
+
+    [Theory]
+    [InlineData(2, 10, 5)]
+    [InlineData(4, 12, 5)]
+    [InlineData(4, 10, 3)]
+    public async Task UpdateAsync_FormatLocked_TimeStructureChange_IsRejected_AndNothingIsStored(int periods, int minutes, int otMinutes)
+    {
+        var repo = new FakeGameSessionRepository();
+        var session = Seed(repo, formatLocked: true);
+
+        var result = await new GameSessionService(repo).UpdateAsync(session.Id, MinimalDetails() with
+        {
+            VenueName = "Main Arena",
+            GameFormat = new GameFormat { RegulationPeriods = periods, RegulationPeriodMinutes = minutes, OvertimePeriodMinutes = otMinutes }
+        });
+
+        Assert.Equal(GameSessionUpdateStatus.FormatLocked, result.Status);
+        Assert.Equal(0, repo.UpdateCalls);
+        Assert.Same(session, repo.Store[session.Id]);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_FormatLocked_MetadataAndFormatNameStillEditable()
+    {
+        var repo = new FakeGameSessionRepository();
+        var session = Seed(repo, formatLocked: true);
+
+        var result = await new GameSessionService(repo).UpdateAsync(session.Id, MinimalDetails(TeamSide.Away) with
+        {
+            AwayTeamName = "Hawks U18",
+            VenueName = "Main Arena",
+            PeriodEndCaptureEnabled = false,
+            GameFormat = MinimalDetails().GameFormat with { Name = "FIBA" }
+        });
+
+        Assert.Equal(GameSessionUpdateStatus.Updated, result.Status);
+        var stored = repo.Store[session.Id];
+        Assert.True(stored.FormatLocked);
+        Assert.Equal(TeamSide.Away, stored.Details.MyTeam);
+        Assert.Equal("Main Arena", stored.Details.VenueName);
+        Assert.Equal("FIBA", stored.Details.GameFormat.Name);
+        Assert.False(stored.Details.PeriodEndCaptureEnabled);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_FirstCheckpointLandsBeforeTheWrite_FormatChangeIsRecheckedAndRejected()
+    {
+        var repo = new FakeGameSessionRepository();
+        var session = Seed(repo, formatLocked: false);
+        repo.BeforeUpdate = (r, _) => r.LockFormat(session.Id);
+
+        var result = await new GameSessionService(repo).UpdateAsync(session.Id, MinimalDetails() with
+        {
+            GameFormat = MinimalDetails().GameFormat with { RegulationPeriodMinutes = 12 }
+        });
+
+        Assert.Equal(GameSessionUpdateStatus.FormatLocked, result.Status);
+        Assert.Equal(1, repo.UpdateCalls);
+        Assert.Equal(10, repo.Store[session.Id].Details.GameFormat.RegulationPeriodMinutes);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_FirstCheckpointLandsBeforeTheWrite_MetadataEditIsRetriedAndSaved()
+    {
+        var repo = new FakeGameSessionRepository();
+        var session = Seed(repo, formatLocked: false);
+        repo.BeforeUpdate = (r, _) => r.LockFormat(session.Id);
+
+        var result = await new GameSessionService(repo).UpdateAsync(session.Id, MinimalDetails() with { City = "Stockholm" });
+
+        Assert.Equal(GameSessionUpdateStatus.Updated, result.Status);
+        Assert.Equal(2, repo.UpdateCalls);
+        Assert.Equal("Stockholm", repo.Store[session.Id].Details.City);
+        Assert.True(result.Session!.FormatLocked);
     }
 }

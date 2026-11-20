@@ -9,6 +9,7 @@ namespace CoachHoopsAI.Persistence
 
         public DbSet<AnalysisRecordEntity> Analyses => Set<AnalysisRecordEntity>();
         public DbSet<GameSessionEntity> GameSessions => Set<GameSessionEntity>();
+        public DbSet<GameCheckpointEntity> GameCheckpoints => Set<GameCheckpointEntity>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -37,6 +38,7 @@ namespace CoachHoopsAI.Persistence
             e.Property(x => x.SuggestionsJson).IsRequired();
 
             ConfigureGameSessions(modelBuilder);
+            ConfigureGameCheckpoints(modelBuilder);
         }
 
         private static void ConfigureGameSessions(ModelBuilder modelBuilder)
@@ -70,6 +72,37 @@ namespace CoachHoopsAI.Persistence
 
             // Primitive collection: EF stores it as a JSON array in a text column.
             g.Property(x => x.Officials).IsRequired();
+
+            // M4B. FormatLocked is a concurrency token: a details update only commits
+            // if the lock is still in the state its format-lock check observed.
+            g.Property(x => x.FormatLocked).IsConcurrencyToken();
+        }
+
+        private static void ConfigureGameCheckpoints(ModelBuilder modelBuilder)
+        {
+            var c = modelBuilder.Entity<GameCheckpointEntity>();
+
+            c.ToTable("GameCheckpoints");
+            c.HasKey(x => x.Id);
+
+            c.HasOne<GameSessionEntity>()
+                .WithMany()
+                .HasForeignKey(x => x.GameSessionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // One checkpoint per game, period, and clock - enforced here so that two
+            // concurrent saves can never both commit. Also serves the game-order read.
+            c.HasIndex(x => new { x.GameSessionId, x.Period, x.ClockRemainingSeconds }).IsUnique();
+
+            c.Property(x => x.Source).IsRequired().HasConversion<string>().HasMaxLength(16);
+
+            c.Property(x => x.CreatedUtc).HasConversion(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+            c.Property(x => x.CorrectedUtc).HasConversion(
+                v => v,
+                v => v.HasValue ? DateTime.SpecifyKind(v.Value, DateTimeKind.Utc) : v);
+
+            c.ComplexProperty(x => x.HomeStats);
+            c.ComplexProperty(x => x.AwayStats);
         }
     }
 }

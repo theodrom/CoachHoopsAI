@@ -21,7 +21,29 @@ plus `GameDiagnosticsCalculator`.
 - `GameSessionService` (M4A): create assigns an id and stores the session; the
   same teams and date twice give distinct ids; adding optional metadata later
   keeps `Id`/`CreatedUtc`; a My-team-Away game keeps that side after its team
-  is renamed; updating or getting an unknown id returns `null`.
+  is renamed; updating an unknown id returns `NotFound` and getting one returns
+  `null`. *(M4B)* The format lock:
+  - an unlocked game's format can change
+  - a locked game rejects any time-structure change without writing, but accepts
+    metadata, the format name, My team, and the period-end opt-out
+  - a first checkpoint landing between the read and the write is re-checked: a
+    format change is rejected, and a metadata edit is retried and saved
+- `GameCheckpointService` (M4B):
+  - score-only saves lock the format, and partial stats stay partial
+  - regulation and overtime clocks are validated against the game's format
+  - period-end confirmation in Q2, Q4, and OT1; with the opt-out it is rejected
+    while a manual 0:00 save still works; it must be at 0:00
+  - out-of-order entry is listed in game order with the original Home/Away
+    scores (the Q3 4:00 tied / Q3 6:00 down-10 example)
+  - safe retries; a conflict at an occupied moment points to the existing
+    checkpoint
+  - a concurrent winner with the same or different data
+  - a format edit between validation and commit is re-validated, and the
+    checkpoint never commits under the old format
+  - corrections: they keep id, source, and created time; an unchanged
+    correction is a no-op; a checkpoint can move to a free moment but not onto
+    another one; a period-end checkpoint stays at 0:00 but can change period;
+    invalid clocks and unknown or foreign checkpoints are rejected
 
 ## Testing boundary
 
@@ -38,7 +60,8 @@ All in `TestDoubles/` - hand-written, no mocking framework:
 - `FakeStatRulesEngine` - records the team/opponent/profile it was called with; returns a configured tag list
 - `FakeLlmSuggestionClient` - records what it was grounded with; returns configured suggestions
 - `FakeRulesProfileProvider` - records the level/override it was called with; returns a configured `ResolvedRulesProfile`
-- `FakeGameSessionRepository` - in-memory dictionary honoring the real repository's contract (update never changes `Id`/`CreatedUtc`; unknown id returns `false`)
+- `FakeGameSessionRepository` - in-memory dictionary honoring the real repository's contract: update never changes `Id`/`CreatedUtc`/`FormatLocked`, an unknown id returns `NotFound`, and a stale `FormatLocked` returns `Conflict`. A `BeforeUpdate` hook simulates a first checkpoint landing mid-update.
+- `FakeGameCheckpointRepository` *(M4B)* - in-memory checkpoints sharing the session fake's store. Each write checks the validated format against the session's current format (`FormatChanged`) and the moment against existing checkpoints (`MomentOccupied`), then locks the format. A `BeforeWrite` hook simulates a concurrent format edit or save.
 
 ## Running
 

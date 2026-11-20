@@ -34,5 +34,14 @@ namespace CoachHoopsAI.Persistence.Entities
 
         // Officials' names, stored as a JSON array in a text column.
         public List<string> Officials { get; set; } = new();
+
+        // M4B: per-game opt-out for period-end confirmation (on by default).
+        public bool PeriodEndCaptureEnabled { get; set; } = true;
+
+        // M4B: set by the first checkpoint save, in the same transaction, and never
+        // cleared. A concurrency token, so a details update that checked the
+        // format-lock rule against an unlocked game cannot commit once a checkpoint
+        // has locked it.
+        public bool FormatLocked { get; set; }
     }
 }

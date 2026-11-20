@@ -52,7 +52,8 @@ namespace CoachHoopsAI.Api.Controllers
         }
 
         // Full replacement of the session's details. The Id (from the route) and
-        // CreatedUtc never change.
+        // CreatedUtc never change. Once the game has checkpoints, changing the
+        // format's time structure is rejected with 409 (M4B).
         [HttpPut("{id:guid}")]
         public async Task<ActionResult<GameSessionResponse>> Update(Guid id, [FromBody] GameSessionRequest request)
         {
@@ -60,9 +61,20 @@ namespace CoachHoopsAI.Api.Controllers
             if (!results.IsValid)
                 return ValidationFailure(results);
 
-            var session = await gameSessionService.UpdateAsync(id, request.ToGameSessionDetails());
-            if (session == null) return NotFound();
-            return Ok(session.ToResponse());
+            var result = await gameSessionService.UpdateAsync(id, request.ToGameSessionDetails());
+            return result.Status switch
+            {
+                GameSessionUpdateStatus.Updated => Ok(result.Session!.ToResponse()),
+                GameSessionUpdateStatus.FormatLocked => Conflict(new ProblemDetails
+                {
+                    Title = "The game format is locked.",
+                    Detail = "This game has checkpoints, so its regulation periods, period length, and overtime " +
+                             "length can no longer change. Every other detail, including the format name, can still be edited.",
+                    Status = StatusCodes.Status409Conflict,
+                    Instance = HttpContext?.Request?.Path.Value
+                }),
+                _ => NotFound()
+            };
         }
 
         // Same ValidationProblemDetails shape as GameAnalysisController.

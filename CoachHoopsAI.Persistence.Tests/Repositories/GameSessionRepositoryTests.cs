@@ -1,3 +1,4 @@
+using CoachHoopsAI.Application.Models;
 using CoachHoopsAI.Domain.GameContext;
 using CoachHoopsAI.Domain.GameSessions;
 using CoachHoopsAI.Persistence.Repositories;
@@ -115,7 +116,7 @@ public sealed class GameSessionRepositoryTests : IDisposable
             }
         };
 
-        Assert.True(await NewRepository().UpdateAsync(updated));
+        Assert.Equal(GameSessionWriteStatus.Updated, await NewRepository().UpdateAsync(updated));
 
         var loaded = await NewRepository().GetByIdAsync(session.Id);
         Assert.Equal(session.Id, loaded!.Id);
@@ -132,9 +133,9 @@ public sealed class GameSessionRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task Update_UnknownId_ReturnsFalse()
+    public async Task Update_UnknownId_ReturnsNotFound()
     {
-        Assert.False(await NewRepository().UpdateAsync(NewSession(MinimalDetails())));
+        Assert.Equal(GameSessionWriteStatus.NotFound, await NewRepository().UpdateAsync(NewSession(MinimalDetails())));
     }
 
     [Fact]

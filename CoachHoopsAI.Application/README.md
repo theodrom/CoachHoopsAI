@@ -27,7 +27,13 @@ It coordinates rule evaluation, diagnostics calculation, rules profile resolutio
 - GameAnalysisService
 - AnalysisHistoryService *(V2.1)* — runs analysis then persists an immutable `AnalysisRecord`, stamping `RulesetVersion`/`PromptVersion`, copying `Season`/`Location` from the request metadata (`null` when not supplied), and setting `AiModel` from the model identifier reported by the `ILlmSuggestionClient` that produced the suggestions
 
-- GameSessionService *(M4A)* - creates game sessions (a new `Guid` on every create, even for the same teams and date), gets and lists them, and updates them by replacing the details while keeping `Id`/`CreatedUtc` and stamping `UpdatedUtc`. Validation happens at the API boundary.
+- GameSessionService *(M4A)* - creates game sessions (a new `Guid` on every create, even for the same teams and date), gets and lists them, and updates them by replacing the details while keeping `Id`/`CreatedUtc` and stamping `UpdatedUtc`. Validation happens at the API boundary. *(M4B)* It enforces the format lock: an update that changes the time structure of a locked game returns `FormatLocked`. When the repository reports a `Conflict` (a first checkpoint locked the game in between), it re-reads and re-checks the rule.
+
+- GameCheckpointService *(M4B)* - lists checkpoints in game order, saves new ones, and corrects existing ones.
+  - It validates the period and clock against the session's stored `GameFormat` (`CheckpointRules.ValidateTiming`).
+  - It applies the period-end rules: capture must be enabled and the clock at 0:00.
+  - An equal entry at an occupied moment is `AlreadySaved`, a different one `MomentOccupied`.
+  - It passes the validated format to the repository and re-validates when the repository reports `FormatChanged`.
 
 ### Rules
 
@@ -53,7 +59,10 @@ It coordinates rule evaluation, diagnostics calculation, rules profile resolutio
 - IAnalysisHistoryService *(V2.1)*
 - IAnalysisRepository *(V2.1)* — implemented by `CoachHoopsAI.Persistence`
 - IGameSessionService *(M4A)*
-- IGameSessionRepository *(M4A)* - implemented by `CoachHoopsAI.Persistence` (`GameSessionRepository`)
+- IGameSessionRepository *(M4A)* - implemented by `CoachHoopsAI.Persistence` (`GameSessionRepository`). *(M4B)* `UpdateAsync` returns `GameSessionWriteStatus` and writes only while `FormatLocked` still matches the caller's value.
+- IGameCheckpointService *(M4B)*
+- IGameCheckpointRepository *(M4B)* - implemented by `CoachHoopsAI.Persistence` (`GameCheckpointRepository`). Writes commit only under the format the caller validated against, and lock it.
+- Result types *(M4B)*: `GameSessionUpdateResult`/`GameSessionUpdateStatus`/`GameSessionWriteStatus` and `CheckpointSaveResult`/`CheckpointSaveStatus`/`CheckpointWriteStatus`
 
 ---
 

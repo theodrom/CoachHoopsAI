@@ -28,16 +28,36 @@ namespace CoachHoopsAI.Persistence.Repositories
             return entity == null ? null : ToDomain(entity);
         }
 
-        public async Task<bool> UpdateAsync(GameSession session)
+        public async Task<GameSessionWriteStatus> UpdateAsync(GameSession session)
         {
             var entity = await db.GameSessions.FirstOrDefaultAsync(x => x.Id == session.Id);
             if (entity == null)
-                return false;
+                return GameSessionWriteStatus.NotFound;
 
-            // Id and CreatedUtc are deliberately left untouched.
+            // The caller checked the format-lock rule against session.FormatLocked. If
+            // the stored value already differs, that check is stale.
+            if (entity.FormatLocked != session.FormatLocked)
+                return GameSessionWriteStatus.Conflict;
+
+            // Id, CreatedUtc, and FormatLocked are deliberately left untouched.
             Apply(session, entity);
-            await db.SaveChangesAsync();
-            return true;
+
+            try
+            {
+                // FormatLocked is a concurrency token: the UPDATE matches only while it
+                // still holds the value read above. A first checkpoint committing in
+                // between (it locks this row) makes the UPDATE match no row.
+                await db.SaveChangesAsync();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                db.ChangeTracker.Clear();
+                return await db.GameSessions.AnyAsync(x => x.Id == session.Id)
+                    ? GameSessionWriteStatus.Conflict
+                    : GameSessionWriteStatus.NotFound;
+            }
+
+            return GameSessionWriteStatus.Updated;
         }
 
         public async Task<PagedResult<GameSession>> ListAsync(int page, int pageSize)
@@ -83,6 +103,7 @@ namespace CoachHoopsAI.Persistence.Repositories
             entity.City = d.City;
             entity.NeutralSite = d.NeutralSite;
             entity.Officials = d.Officials.ToList();
+            entity.PeriodEndCaptureEnabled = d.PeriodEndCaptureEnabled;
         }
 
         private static GameSession ToDomain(GameSessionEntity e) => new()
@@ -90,6 +111,7 @@ namespace CoachHoopsAI.Persistence.Repositories
             Id = e.Id,
             CreatedUtc = e.CreatedUtc,
             UpdatedUtc = e.UpdatedUtc,
+            FormatLocked = e.FormatLocked,
             Details = new GameSessionDetails
             {
                 HomeTeamName = e.HomeTeamName,
@@ -108,7 +130,8 @@ namespace CoachHoopsAI.Persistence.Repositories
                 VenueName = e.VenueName,
                 City = e.City,
                 NeutralSite = e.NeutralSite,
-                Officials = e.Officials.ToList()
+                Officials = e.Officials.ToList(),
+                PeriodEndCaptureEnabled = e.PeriodEndCaptureEnabled
             }
         };
     }

@@ -13,8 +13,9 @@ namespace CoachHoopsAI.Application.Interfaces
 
         Task<PagedResult<GameSession>> ListAsync(int page, int pageSize);
 
-        // Replaces the session's details, keeping its Id and CreatedUtc.
-        // Returns null when no session has that Id.
-        Task<GameSession?> UpdateAsync(Guid id, GameSessionDetails details);
+        // Replaces the session's details, keeping its Id and CreatedUtc. Once the game
+        // has checkpoints, a change to the format's time structure is rejected
+        // (FormatLocked) while every other detail stays editable.
+        Task<GameSessionUpdateResult> UpdateAsync(Guid id, GameSessionDetails details);
     }
 }
