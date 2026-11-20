@@ -171,4 +171,32 @@ public class GameSessionMappingsTests
         Assert.Equal("Uppsala", response.City);
         Assert.Equal(new[] { "A. Ref" }, response.Officials);
     }
+
+    // ---- M4B
+
+    [Fact]
+    public void ToGameSessionDetails_PeriodEndCaptureOmitted_IsEnabled()
+    {
+        Assert.True(MinimalRequest().ToGameSessionDetails().PeriodEndCaptureEnabled);
+    }
+
+    [Fact]
+    public void ToGameSessionDetails_PeriodEndCaptureFalse_IsTheOptOut()
+    {
+        var request = MinimalRequest();
+        request.PeriodEndCaptureEnabled = false;
+
+        Assert.False(request.ToGameSessionDetails().PeriodEndCaptureEnabled);
+    }
+
+    [Fact]
+    public void ToResponse_ReportsPeriodEndCaptureAndFormatLock()
+    {
+        var session = SessionFrom(MinimalRequest().ToGameSessionDetails() with { PeriodEndCaptureEnabled = false }) with { FormatLocked = true };
+
+        var response = session.ToResponse();
+
+        Assert.False(response.PeriodEndCaptureEnabled);
+        Assert.True(response.FormatLocked);
+    }
 }

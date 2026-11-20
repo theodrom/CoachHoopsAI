@@ -46,6 +46,13 @@ builder.Services.AddScoped<IAnalysisHistoryService, AnalysisHistoryService>();
 builder.Services.AddScoped<IGameSessionRepository, GameSessionRepository>();
 builder.Services.AddScoped<IGameSessionService, GameSessionService>();
 
+// Game checkpoints (M4B)
+builder.Services.AddScoped<IValidator<CheckpointTeamStatsDto>, CheckpointTeamStatsDtoValidator>();
+builder.Services.AddScoped<IValidator<GameCheckpointRequest>, GameCheckpointRequestValidator>();
+builder.Services.AddScoped<IValidator<CreateGameCheckpointRequest>, CreateGameCheckpointRequestValidator>();
+builder.Services.AddScoped<IGameCheckpointRepository, GameCheckpointRepository>();
+builder.Services.AddScoped<IGameCheckpointService, GameCheckpointService>();
+
 //OpenAI Client
 builder.Services.Configure<OpenAiOptions>(builder.Configuration.GetSection("OpenAI"));
 var aiProvider = builder.Configuration["Ai:Provider"]?.Trim();

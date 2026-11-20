@@ -25,5 +25,9 @@ namespace CoachHoopsAI.Api.Contracts
         public string? NeutralSite { get; set; }
 
         public List<string>? Officials { get; set; }
+
+        // M4B: confirm each period end with a 0:00 checkpoint. Omitted/null means
+        // enabled (the default); false is the coach's per-game opt-out.
+        public bool? PeriodEndCaptureEnabled { get; set; }
     }
 }

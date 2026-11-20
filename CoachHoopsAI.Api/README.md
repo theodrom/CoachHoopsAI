@@ -75,9 +75,24 @@ populated from what was actually submitted/used for that analysis (`season`/
 | `POST` | `/api/game-sessions` | `201 Created` + `Location`, new id every time |
 | `GET` | `/api/game-sessions` | paged list (`page`, `pageSize`), newest game date first |
 | `GET` | `/api/game-sessions/{id}` | `200` or `404` |
-| `PUT` | `/api/game-sessions/{id}` | full replacement of the details; id and `createdUtc` kept; `200` or `404` |
+| `PUT` | `/api/game-sessions/{id}` | full replacement of the details; id and `createdUtc` kept; `200`, `404`, or `409` (M4B: the format's time structure is locked once the game has a checkpoint) |
 
-`GameSessionRequestValidator` validates both create and update. It reuses `GameFormatDtoValidator`. `myTeam` (`Home`/`Away`) and `neutralSite` (`Yes`/`No`/`Unknown`, default `Unknown`) are strings on the wire, like `level` on analysis requests. `GameSessionMappings` reuses `AnalyzeGameMappings.ToGameFormat`.
+`GameSessionRequestValidator` validates both create and update. It reuses `GameFormatDtoValidator`. `myTeam` (`Home`/`Away`) and `neutralSite` (`Yes`/`No`/`Unknown`, default `Unknown`) are strings on the wire, like `level` on analysis requests. `GameSessionMappings` reuses `AnalyzeGameMappings.ToGameFormat`. *(M4B)* `periodEndCaptureEnabled` is optional (omitted means enabled), and the response adds `periodEndCaptureEnabled` and `formatLocked`.
+
+### Game checkpoints *(M4B)*
+
+`GameCheckpointsController` handles listing, saving, and correcting a game's checkpoints. Scores and stats are always Home/Away. Full field list: `Docs/02-api-contracts.md`.
+
+| Method | Route | Result |
+|--------|-------|--------|
+| `GET` | `/api/game-sessions/{sessionId}/checkpoints` | `200`, in game order (period, then clock descending); `404` for an unknown game |
+| `GET` | `/api/game-sessions/{sessionId}/checkpoints/{checkpointId}` | `200` or `404` |
+| `POST` | `/api/game-sessions/{sessionId}/checkpoints` | `201` + `Location`; `200` with the existing checkpoint when equal data is already saved there (safe retry); `409` + `existingCheckpoint` when different data holds the moment; `409` for `PeriodEnd` with period-end capture off; `400`; `404` |
+| `PUT` | `/api/game-sessions/{sessionId}/checkpoints/{checkpointId}` | explicit correction (may move to a free moment); `200`, `400`, `404`, or `409` |
+
+- `GameCheckpointRequestValidator` (also used for corrections) reuses `GameTimingDtoValidator` and `CheckpointTeamStatsDtoValidator`, which applies the `TeamStatsDtoValidator` rules to nullable counts. It also checks that box-score points agree with the authoritative score. `CreateGameCheckpointRequestValidator` adds `source` (`Manual`/`PeriodEnd`), and `PeriodEnd` requires the clock at 0.
+- Whether the clock fits the game's own format is checked by `GameCheckpointService` and returned as `400` keyed `Timing`.
+- Conflicts with stored data return `409` `ProblemDetails`.
 
 ---
 

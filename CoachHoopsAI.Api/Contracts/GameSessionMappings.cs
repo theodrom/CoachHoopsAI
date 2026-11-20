@@ -62,7 +62,8 @@ namespace CoachHoopsAI.Api.Contracts
                 Officials = (request.Officials ?? new List<string>())
                     .Where(o => !string.IsNullOrWhiteSpace(o))
                     .Select(o => o.Trim())
-                    .ToList()
+                    .ToList(),
+                PeriodEndCaptureEnabled = request.PeriodEndCaptureEnabled ?? true
             };
         }
 
@@ -88,7 +89,9 @@ namespace CoachHoopsAI.Api.Contracts
                 VenueName = d.VenueName,
                 City = d.City,
                 NeutralSite = d.NeutralSite.ToString(),
-                Officials = d.Officials.ToList()
+                Officials = d.Officials.ToList(),
+                PeriodEndCaptureEnabled = d.PeriodEndCaptureEnabled,
+                FormatLocked = session.FormatLocked
             };
         }
 

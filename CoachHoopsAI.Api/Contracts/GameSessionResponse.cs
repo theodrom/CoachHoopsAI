@@ -28,5 +28,12 @@ namespace CoachHoopsAI.Api.Contracts
         public string NeutralSite { get; set; } = "";
 
         public List<string> Officials { get; set; } = new();
+
+        // M4B
+        public bool PeriodEndCaptureEnabled { get; set; }
+
+        // True once the game has a checkpoint: the format's regulation periods,
+        // period length, and overtime length can no longer change.
+        public bool FormatLocked { get; set; }
     }
 }

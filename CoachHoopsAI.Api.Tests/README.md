@@ -33,16 +33,45 @@ FluentValidation validators.
 - `GameSessionMappings` (M4A): side and neutral-site parsing (omitted neutral
   site maps to `Unknown`, never `No`), trimming and blank-dropping, and the
   response's stored role plus derived `MyTeamName`/`OpponentTeamName`
-  (including when both team names are identical).
+  (including when both team names are identical). *(M4B)* An omitted
+  `periodEndCaptureEnabled` means enabled, and the response reports the
+  opt-out and `formatLocked`.
+- `CheckpointTeamStatsDtoValidator` (M4B): all-unknown and partial stats pass;
+  pair checks run only when both counts are known. A parity theory proves that
+  for fully known stats it gives the same verdict and messages as
+  `TeamStatsDtoValidator`.
+- `GameCheckpointRequestValidator`/`CreateGameCheckpointRequestValidator`
+  (M4B):
+  - score-only saves pass, including 0-0
+  - `Timing` and both scores are required, and `GameTimingDtoValidator` is reused
+  - stats errors are keyed by side
+  - box-score `Points` and the points implied by the made shots must equal the
+    score; partial makes are not checked
+  - `Source` parsing; `PeriodEnd` requires the clock at 0
+- `GameCheckpointMappings` (M4B): omitted stats stay unknown, the source
+  defaults to `Manual` and rejects ordinals, the response mapping, and a
+  reflection test that `CheckpointTeamStatsDto` mirrors `TeamStatsDto`.
+- `GameCheckpointsController`/`GameSessionsController` (M4B): each service
+  outcome maps to its status code and body:
+  - `201` with a location for a new checkpoint
+  - `200` with the existing checkpoint for a safe retry
+  - `409` with `existingCheckpoint` when different data holds the moment
+  - `409` when period-end capture is off or the format is locked
+  - `400` keyed `Timing`
+  - `404`
+  - an invalid request never reaches the service
 
 ## Testing boundary
 
-No HTTP server is started and no controllers are exercised - validators and the
-`AnalyzeGameMappings` extension methods are called directly against their inputs.
+No HTTP server is started. Validators and mapping extension methods are called
+directly. Controller actions are invoked directly on a controller instance with a
+`DefaultHttpContext`.
 
 ## Fakes/helpers
 
-None - validators and mappings are pure, so no test doubles are needed.
+Validators and mappings are pure. The controller tests use small hand-written
+fakes of `IGameCheckpointService`/`IGameSessionService`, defined inside the test
+classes.
 
 ## Running
 
