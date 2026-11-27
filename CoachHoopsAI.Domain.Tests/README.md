@@ -37,6 +37,20 @@ Unit tests for `CoachHoopsAI.Domain` - the rules engine and the `GameFormat`/`Ga
 - `CheckpointEntry`/`CheckpointTeamStats` (M4B): value equality as "the same
   data", the same moment with different data, unknown vs a known zero, per-side
   access, and a reflection test that `CheckpointTeamStats` mirrors `TeamStats`.
+- `GameReviewCalculator` (M4C):
+  - the acceptance case (My team = Away; Q3 6:00 50-40 to Q3 4:00 52-52) in both
+    selection orders: 2:00 elapsed, Away 12, Home 2, from down 10 to tied (+10);
+    with My team = Home the sign flips
+  - elapsed time from `GameTiming` under the stored format: overtime, across
+    overtimes, halves, and 8x4 into overtime
+  - end of Q2 vs start of Q3 (0:00 apart, still distinct and ordered)
+  - decreasing scores withhold points and swing but keep both recorded scores
+  - sparse and partial counts (only the same side's two values, missing stays
+    unknown, a known zero stays known), decreasing counts flagged
+  - percentages from interval makes and attempts: no attempts, unknown,
+    decreased, more makes than attempts, full precision
+  - the same checkpoint twice or checkpoints of different games are rejected
+  - the timeline: order, gaps, margins, decrease flags, and zero or one checkpoint
 
 ## Testing boundary
 

@@ -40,6 +40,12 @@ It defines the concepts, language, and deterministic rules used to analyze games
 - `CheckpointRules` - `ValidateTiming` (period and clock against a `GameFormat`, using `GameTiming.CurrentPeriodLength` for regulation vs overtime) and `InGameOrder`
 - See `Docs/03-domain-and-rules.md` and `Docs/ADR-0006-game-checkpoints.md`
 
+### Game review (M4C)
+
+- `GameReviewCalculator` - pure, read-only. `Timeline` (checkpoints in game order with elapsed game time via `GameTiming.ElapsedGameTime`, the unobserved time since the previous checkpoint, My team's margin, and a decreasing-score flag) and `Compare` (two distinct checkpoints of one game, always in game order)
+- `CheckpointComparison` - elapsed game time, points per side and the margin change (withheld while either score decreases), and the recorded endpoint margins
+- `IntervalTeamStats`/`IntervalCount`/`IntervalPercentage` - per-side interval counts (`Known`/`Unknown`/`Decreased`), and FG%/3P%/FT% from valid interval makes and attempts only
+
 ### Enums
 
 - Level
