@@ -33,7 +33,7 @@ public sealed class SqlServerTestDatabase : IAsyncDisposable
     // either way, so the race tests run under both.
     public static async Task<SqlServerTestDatabase> CreateAsync(bool readCommittedSnapshot, string? migrateTo = null)
     {
-        var server = new SqlConnectionStringBuilder(ServerConnectionString) { InitialCatalog = "master" };
+        var server = MasterConnection();
         var name = $"CoachHoopsAI_Test_{Guid.NewGuid():N}";
 
         await using (var master = new SqlConnection(server.ConnectionString))
@@ -76,10 +76,24 @@ public sealed class SqlServerTestDatabase : IAsyncDisposable
         await ExecuteAsync(connection, sql);
     }
 
+    // Test-harness connection settings (the app's own settings are untouched). A local
+    // development server occasionally takes ~15s to finish a login while other test
+    // hosts start up; with the defaults (15s connect timeout, pool blocking period on)
+    // that one slow login timed out and the pool then rethrew the cached error to every
+    // following test for a few seconds, failing the whole class at once. A longer
+    // timeout absorbs the slow login, and NeverBlock keeps one failure from cascading.
+    private static SqlConnectionStringBuilder MasterConnection() =>
+        new(ServerConnectionString)
+        {
+            InitialCatalog = "master",
+            ConnectTimeout = 60,
+            PoolBlockingPeriod = PoolBlockingPeriod.NeverBlock
+        };
+
     public async ValueTask DisposeAsync()
     {
         SqlConnection.ClearAllPools();
-        var server = new SqlConnectionStringBuilder(ServerConnectionString) { InitialCatalog = "master" };
+        var server = MasterConnection();
         await using var master = new SqlConnection(server.ConnectionString);
         await master.OpenAsync();
         await ExecuteAsync(master, $"ALTER DATABASE [{Name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{Name}]");

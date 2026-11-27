@@ -75,6 +75,14 @@ simulated request gets its own `DbContext`. `PauseInterceptor` (an EF Core
 command interceptor) pauses one real repository command so a test can force a
 particular interleaving. No HTTP or mocking framework is involved.
 
+The harness connects with a 60-second connect timeout and
+`PoolBlockingPeriod.NeverBlock`; the app's own settings are unaffected. On the
+development server a login to `master` occasionally took about 15 seconds while
+other test hosts started, just over SqlClient's default 15-second connect timeout.
+The pool's blocking period then rethrew that one cached error to every following
+test, failing all 12 cases at once. The longer timeout absorbs the slow login, and
+`NeverBlock` keeps one failure from cascading.
+
 `Microsoft.EntityFrameworkCore.Sqlite` and `Microsoft.Data.SqlClient` come
 transitively from `CoachHoopsAI.Persistence`.
 
