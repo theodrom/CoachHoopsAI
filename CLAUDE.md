@@ -18,20 +18,21 @@ Repository-specific instructions for AI-assisted development on CoachHoopsAI.
   (172 + 16 + 15 + 68 across the four test projects below). Treat this as a
   dated snapshot, not a permanent expected count - re-run rather than
   trusting this number as it ages.
-- M4A game sessions and M4B game checkpoints are complete. The solution has
-  504 passing test cases with the opt-in SQL Server tests enabled
-  (`COACHHOOPSAI_TEST_SQLSERVER`). Without that variable the runner reports 492
-  passed + 7 skipped. This is the **same test set**: the 7 skipped entries are 7
-  test methods (2 facts and 5 two-row theories, 12 cases when run), because
-  xUnit reports a skipped theory once instead of per data row. 492 + 12 = 504;
-  the 499 total of a skipped run is not a missing-test signal. See
-  `Docs/09-testing.md`.
+- M4A game sessions, M4B game checkpoints, and M4C game review are complete.
+  The solution has 549 passing test cases with the opt-in SQL Server tests
+  enabled (`COACHHOOPSAI_TEST_SQLSERVER`). Without that variable the runner
+  reports 537 passed + 7 skipped. This is the **same test set**: the 7 skipped
+  entries are 7 test methods (2 facts and 5 two-row theories, 12 cases when
+  run), because xUnit reports a skipped theory once instead of per data row.
+  537 + 12 = 549; the 544 total of a skipped run is not a missing-test signal.
+  See `Docs/09-testing.md`.
 - Five test projects, no mocking framework, hand-written fakes only:
   - `CoachHoopsAI.Domain.Tests` - `StatRulesEngine` rules/boundaries,
-    `GameFormat`/`GameTiming`, and the M2 calculated-metrics calculators
-    (`CalculatedMetricsCalculator`, `GameCalculatedMetricsCalculator`).
-  - `CoachHoopsAI.Application.Tests` - `GameAnalysisService`/`AnalysisHistoryService` orchestration and persisted-record building, via fakes for the rules engine, LLM client, profile provider, and repository.
-  - `CoachHoopsAI.Api.Tests` - request/response mapping (`AnalyzeGameMappings`, session and checkpoint mappings), FluentValidation validators, and (M4B) controller outcome-to-status mapping with fake services.
+    `GameFormat`/`GameTiming`, the M2 calculated-metrics calculators
+    (`CalculatedMetricsCalculator`, `GameCalculatedMetricsCalculator`),
+    checkpoint rules (M4B), and `GameReviewCalculator` (M4C).
+  - `CoachHoopsAI.Application.Tests` - `GameAnalysisService`/`AnalysisHistoryService` orchestration and persisted-record building, plus the session, checkpoint, and review services, via hand-written fakes.
+  - `CoachHoopsAI.Api.Tests` - request/response mapping (`AnalyzeGameMappings`, session, checkpoint, and review mappings), FluentValidation validators, and (M4B/M4C) controller outcome-to-status mapping with fake services.
   - `CoachHoopsAI.Infrastructure.Tests` - the internal-identifier leak filter and `ModelName` on `OpenAiSuggestionClientHttp`, against a faked HTTP transport - **no real OpenAI calls**.
   - `CoachHoopsAI.Persistence.Tests` - `GameSessionRepository`,
     `GameCheckpointRepository`, and their EF mapping against **in-memory
@@ -209,19 +210,8 @@ facts derived from raw stats, never rounded internally, never folded into
   - **M4A (complete)** - game sessions. See "Milestone 4A" below.
   - **M4B (complete)** - game checkpoints: capture, period-end confirmation,
     corrections, and the format lock. See "Milestone 4B" below.
-  - **M4C (next)** - coach-facing game review template: a timeline and interval
-    comparison built from checkpoints.
-    - **First acceptance case** (the M4B example game: My team = Away; Q3 6:00
-      Home 40 - Away 30, then Q3 4:00 tied 44-44). Selecting those two
-      checkpoints shows **2:00 elapsed** and a **+10 swing for My team** (from
-      down 10 to tied). Elapsed time comes from `GameTiming.ElapsedGameTime`
-      under the game's (locked) format, and the swing comes from My team's
-      perspective while the stored scores stay Home/Away.
-    - **Decreasing scores**: M4B allows them, deliberately. If either side's
-      cumulative score is lower at the later checkpoint of an interval, the
-      template must prompt the coach to review those entries **before**
-      presenting points scored for that interval. It must never show a negative
-      "points scored" figure as if it were real.
+  - **M4C (complete)** - read-only game review: score timeline and two-checkpoint
+    comparison. See "Milestone 4C" below.
 - **M5** - LLM/Admin integration built on the above.
 
 ## Next steps (M3)
@@ -598,7 +588,8 @@ Full detail is in `Docs/ADR-0005-game-sessions.md`, `Docs/02-api-contracts.md`
 - API: `POST`/`GET`/`GET {id}`/`PUT {id}` on `/api/game-sessions`. `PUT` is a
   full, last-write-wins replacement of the details. Since M4B, a change to the
   format's time structure returns `409` once the game has a checkpoint.
-- Admin: `/admin/games`, `/admin/games/new`, `/admin/games/{id}`.
+- Admin: `/admin/games`, `/admin/games/new`, `/admin/games/{id}` (plus links to
+  the M4B Checkpoints and M4C Game review pages).
 
 ## Milestone 4B - implemented architecture
 
@@ -660,10 +651,48 @@ Full detail is in `Docs/ADR-0006-game-checkpoints.md`, `Docs/02-api-contracts.md
   re-enter its details and checkpoints. The old game cannot be re-formatted.
 - Other known gaps, left for later milestones:
   - whole-second clock only
-  - no rising-score check across checkpoints (M4C must flag decreases; see the
-    roadmap)
+  - no rising-score check when saving checkpoints (the M4C review flags
+    decreases instead)
   - last-write-wins corrections
   - checkpoints are not linked to analyses
+
+## Milestone 4C - implemented architecture
+
+Full detail is in `Docs/ADR-0007-game-review.md`, `Docs/02-api-contracts.md`
+("Game review"), and `Docs/03-domain-and-rules.md`.
+
+- **Calculations live in the Domain** (`CoachHoopsAI.Domain.GameReview`,
+  `GameReviewCalculator`), as pure functions of the game's stored
+  `GameFormat`/`MyTeam` and its checkpoints. They are served read-only by
+  `GET /api/game-sessions/{id}/review` and `.../review/comparison?first=&second=`.
+  Admin (HTTP-only, no project references) formats results and **must not
+  recompute them**, so every frontend shows the same numbers. No persistence, no
+  migration, no analysis generation.
+- Elapsed game time reuses `GameTiming.ElapsedGameTime` under the stored (locked)
+  format. Overtime and non-quarter formats follow; end of a period and start of the
+  next stay distinct rows, 0:00 apart.
+- The timeline holds saved checkpoints in game order. Gaps between them are
+  unobserved play (shown as "since previous"), never interpolated.
+- A comparison takes any two distinct checkpoints of one game and is always in
+  game order. My team's margin is My team's score minus the opponent's.
+- **Decreasing scores**: if either cumulative score is lower at the later
+  checkpoint, both recorded scores are shown and the coach is asked to review the
+  entries. Interval points and the margin change are null/withheld - never a
+  negative "points scored".
+- **Interval box score**: a count only when both endpoints recorded it for the
+  **same side** (`Known`). Otherwise it is `Unknown` (never zero) or `Decreased`
+  (flagged). FG%/3P%/FT% come only from valid interval makes and attempts:
+  attempts > 0 and makes <= attempts, or the status is `NoAttempts`/`Unknown`/
+  `Inconsistent`. Full precision; display rounds.
+- Acceptance case (My team = Away; Q3 6:00 Home 50 / Away 40, Q3 4:00 Home 52 /
+  Away 52; selected in either order): 2:00 elapsed, Away 12, Home 2, from down 10
+  to tied (+10). It is covered in the Domain, Application, API, and browser checks.
+- Admin: `/admin/games/{id}/review`, linked from the games list, the game page,
+  and the Checkpoints page. The two selected checkpoints are kept in the URL
+  (`?a=&b=`), so reload and Back-after-correction show the saved data.
+- The opt-in SQL Server test harness (`SqlServerTestDatabase`) uses a 60s connect
+  timeout and `PoolBlockingPeriod.NeverBlock`. A ~15s login stall on the dev server
+  had cascaded into all 12 cases failing at once. Do not revert to the defaults.
 
 ## Decisions that must survive a fresh conversation
 

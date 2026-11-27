@@ -283,6 +283,61 @@ or `409` with `existingCheckpoint` when another checkpoint holds the target
 moment. A period-end checkpoint must stay at `0` seconds, though its period can
 be corrected.
 
+## Game review (M4C)
+
+Read-only. Every number is computed by the Domain `GameReviewCalculator` from the
+game's stored format and My-team side and its saved checkpoints; nothing is stored.
+Game times are whole seconds (clocks are whole seconds and period lengths whole
+minutes). See `Docs/ADR-0007-game-review.md`.
+
+| Method | Route | Result |
+|---|---|---|
+| `GET` | `/api/game-sessions/{sessionId}/review` | `200` with the game and its timeline; `404` for an unknown game |
+| `GET` | `/api/game-sessions/{sessionId}/review/comparison?first={id}&second={id}` | `200` with the comparison; `400` when an id is missing or both ids are the same; `404` for an unknown game, or a checkpoint that is unknown or belongs to another game |
+
+### GET .../review (`GameReviewResponse`)
+
+- `game` - the `GameSessionResponse` (matchup, sides, `myTeam`, date, format,
+  venue, competition, ...).
+- `timeline` - the saved checkpoints in game order. Each entry has `checkpoint`
+  (a `GameCheckpointResponse`), `elapsedGameSeconds` (game time played, via
+  `GameTiming.ElapsedGameTime` under the game's format), `sincePreviousSeconds`
+  (the unobserved game time since the previous checkpoint; `null` for the first),
+  `myTeamMargin` (My team's score minus the opponent's), and
+  `scoreDecreasedSincePrevious`. End of a period and start of the next are separate
+  entries with the same `elapsedGameSeconds`.
+- `canCompare` - `true` once the game has two checkpoints.
+
+### GET .../review/comparison (`CheckpointComparisonResponse`)
+
+`first` and `second` can be given in either order: `from` is always the earlier
+checkpoint in game order and `to` the later.
+
+- `fromElapsedGameSeconds`, `toElapsedGameSeconds`, `elapsedGameSeconds` (0 for
+  end of a period vs start of the next).
+- `myTeam` - `"Home"` or `"Away"`.
+- `scoresConsistent` and `decreasedScoreSides` - if either side's cumulative score
+  is lower at `to`, `scoresConsistent` is `false`, the side is listed, and
+  `homePoints`, `awayPoints`, `myTeamPoints`, `opponentPoints`, and
+  `myTeamMarginChange` are `null`. Both recorded scores are always in `from`/`to`.
+- `homePoints`, `awayPoints`, `myTeamPoints`, `opponentPoints` - points scored in
+  the interval.
+- `fromMyTeamMargin`, `toMyTeamMargin` (always present) and `myTeamMarginChange`.
+- `homeStats`, `awayStats` - `counts`: all 14 `TeamStats` counts in box-score order,
+  each `{ stat, from, to, value, status }`. `status` is `"Known"` (both endpoints
+  recorded it for this side and it did not go down; `value = to - from`),
+  `"Unknown"` (missing at an endpoint; `value` is `null`), or `"Decreased"` (lower
+  at `to`; flagged, `value` is `null`). Plus `fieldGoalPercentage`,
+  `threePointPercentage`, `freeThrowPercentage`, each `{ status, value }` with
+  `status` `"Available"` (`value` is a 0..1 ratio at full precision),
+  `"NoAttempts"`, `"Unknown"`, or `"Inconsistent"` (more interval makes than
+  attempts).
+
+Example (My team = Away; Q3 6:00 Home 50 / Away 40, Q3 4:00 Home 52 / Away 52):
+`elapsedGameSeconds: 120`, `homePoints: 2`, `awayPoints: 12`,
+`fromMyTeamMargin: -10`, `toMyTeamMargin: 0`, `myTeamMarginChange: 10` - the same
+whichever checkpoint is passed as `first`.
+
 ## Error Handling
 
 Invalid requests return:

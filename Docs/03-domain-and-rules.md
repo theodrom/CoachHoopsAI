@@ -7,6 +7,7 @@
 - GameTiming (current period, clock remaining - where the game currently stands)
 - GameSession / GameSessionDetails, TeamSide, NeutralSiteStatus (a tracked game - M4A, see below)
 - GameCheckpoint / CheckpointEntry / CheckpointTeamStats, CheckpointSource (the state of a game at one moment - M4B, see below)
+- GameReviewCalculator, ReviewTimelineEntry, CheckpointComparison, IntervalTeamStats / IntervalCount / IntervalPercentage (reading checkpoints back - M4C, see below)
 - ProblemTag
 - Level
 - Suggestion
@@ -80,6 +81,40 @@ one moment:
 
 Checkpoints are facts captured by the coach. They feed no rule, diagnostic, or
 LLM prompt. See `Docs/ADR-0006-game-checkpoints.md`.
+
+### Game review (Milestone 4C)
+
+`CoachHoopsAI.Domain.GameReview` reads checkpoints back. `GameReviewCalculator` is
+pure - it takes a game's `GameSessionDetails` (its stored `GameFormat` and `MyTeam`)
+and checkpoints, and stores or judges nothing.
+
+- `MyTeamMargin(entry, myTeam)`: My team's score minus the opponent's.
+- `Timeline(details, checkpoints)` -> `ReviewTimelineEntry` per checkpoint, in
+  `CheckpointRules.InGameOrder`: `ElapsedGameTime` (`GameTiming.ElapsedGameTime`
+  under the game's format), `SincePrevious` (the unobserved game time since the
+  previous checkpoint; null for the first), `MyTeamMargin`, and
+  `ScoreDecreasedSincePrevious`.
+- `Compare(details, first, second)` -> `CheckpointComparison`, always in game order
+  (`From` earlier, `To` later) whichever checkpoint comes first. It rejects the same
+  checkpoint twice or checkpoints of different games.
+  - `ElapsedGameTime = To - From` elapsed (zero for end of a period vs start of the
+    next).
+  - `DecreasedScoreSides`: sides whose cumulative score is lower at `To`. While any
+    is listed (`ScoresConsistent == false`), `HomePoints`/`AwayPoints`/
+    `MyTeamPoints`/`OpponentPoints`/`MyTeamMarginChange` are null. The endpoint
+    margins (`FromMyTeamMargin`, `ToMyTeamMargin`) are always available.
+  - `HomeStats`/`AwayStats` (`IntervalTeamStats`): one `IntervalCount` per
+    `TeamStats` count, built from the **same side's** two values. `Status` is
+    `Known` (`Value = To - From`), `Unknown` (missing at either end - never zero), or
+    `Decreased` (flagged, no value).
+  - `FieldGoalPercentage`/`ThreePointPercentage`/`FreeThrowPercentage`
+    (`IntervalPercentage`): `Available` only from known, non-decreasing interval
+    makes and attempts with attempts > 0 and makes <= attempts. Otherwise the
+    status is `NoAttempts`, `Unknown`, or `Inconsistent`, with no value. Full
+    precision, no rounding.
+
+These are facts about the recorded data, not findings. See
+`Docs/ADR-0007-game-review.md`.
 
 ## Rules Engine
 

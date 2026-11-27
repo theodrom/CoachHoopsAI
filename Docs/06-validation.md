@@ -98,6 +98,20 @@ Stored-state conflicts, reported as `409`, are covered in `Docs/02-api-contracts
 an occupied moment with different data, and period-end capture turned off.
 Checkpoints are **not** required to have rising scores across the game.
 
+## Game review comparison (M4C)
+
+`GET /api/game-sessions/{id}/review/comparison`:
+
+- `first` and `second` are both required checkpoint ids (`400`, keyed `first`/
+  `second`, when missing or empty).
+- They must be different checkpoints (`400`, keyed `second`).
+- Both must belong to the game (`404` otherwise).
+
+Inconsistent recorded data is **not** a validation error. A decreasing score or
+count, or more interval makes than attempts, is returned as part of a `200`
+comparison (flagged, with the affected figures withheld) so the coach can see what
+to correct.
+
 ## Philosophy
 
 Validation enforces:

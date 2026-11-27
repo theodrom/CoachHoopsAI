@@ -19,6 +19,7 @@ The current version (**V3.1.0**) includes:
 - automated unit and integration tests across the Domain, Application, Infrastructure, API, and Persistence layers
 - **game sessions (M4A)**: create a game at tip-off with just the two teams, My team, the date, and the format, then reopen it later to add venue, competition, season, or officials under the same game ID (`/api/game-sessions`, Admin **Games** page)
 - **game checkpoints (M4B)**: capture the score at any moment, or confirm each period end with one click. Fill gaps after the game and correct entries. The game format locks once checkpoints exist (`/api/game-sessions/{id}/checkpoints`, Admin **Checkpoints** page)
+- **game review (M4C)**: a read-only score timeline per game, plus a comparison of any two checkpoints showing elapsed game time, points per side, My team's margin change, and interval box-score counts. Inconsistent entries are flagged for review instead of producing wrong numbers (`/api/game-sessions/{id}/review`, Admin **Game review** page)
 
 ---
 
@@ -118,6 +119,17 @@ A checkpoint is the cumulative state of a game at one moment: the period, the cl
 - Once a game has a checkpoint, its format's periods and lengths are locked. Other game details stay editable.
 
 Routes are `/api/game-sessions/{id}/checkpoints`, and the Admin **Checkpoints** page is reachable from each game. See [Docs/ADR-0006-game-checkpoints.md](Docs/ADR-0006-game-checkpoints.md).
+
+### Game Review (M4C)
+
+A read-only review of a game's checkpoints. Nothing is stored and no analysis is generated.
+
+- **Timeline**: every saved checkpoint in game order, with elapsed game time, the unobserved game time since the previous checkpoint, both scores, and My team's margin.
+- **Compare two checkpoints**, in either order: elapsed game time, points scored by each side, and the change in My team's margin. If a score went down between the two, both recorded scores are shown and the coach is asked to review them; points and margin change are withheld until corrected.
+- **Interval box score**: a count appears only when both checkpoints recorded it for the same side. Missing counts stay unknown, and decreasing counts are flagged. FG%, 3P%, and FT% come from the interval's own makes and attempts; with no attempts there is no percentage.
+- The calculations live in the Domain and are served by `/api/game-sessions/{id}/review`, so every frontend shows the same numbers.
+
+The Admin **Game review** page is reachable from the Games list, the game page, and the Checkpoints page. See [Docs/ADR-0007-game-review.md](Docs/ADR-0007-game-review.md).
 
 ### Analysis History (V2.1)
 
