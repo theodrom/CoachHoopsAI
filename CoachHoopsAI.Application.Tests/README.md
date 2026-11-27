@@ -44,6 +44,12 @@ plus `GameDiagnosticsCalculator`.
     correction is a no-op; a checkpoint can move to a free moment but not onto
     another one; a period-end checkpoint stays at 0:00 but can change period;
     invalid clocks and unknown or foreign checkpoints are rejected
+- `GameReviewService` (M4C):
+  - an unknown game; zero and one checkpoint (no comparison yet)
+  - the timeline in game order with only this game's checkpoints
+  - the acceptance comparison in reverse selection order
+  - the same checkpoint twice; another game's or an unknown checkpoint
+  - reviewing writes nothing
 
 ## Testing boundary
 

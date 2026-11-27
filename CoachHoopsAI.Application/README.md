@@ -29,6 +29,8 @@ It coordinates rule evaluation, diagnostics calculation, rules profile resolutio
 
 - GameSessionService *(M4A)* - creates game sessions (a new `Guid` on every create, even for the same teams and date), gets and lists them, and updates them by replacing the details while keeping `Id`/`CreatedUtc` and stamping `UpdatedUtc`. Validation happens at the API boundary. *(M4B)* It enforces the format lock: an update that changes the time structure of a locked game returns `FormatLocked`. When the repository reports a `Conflict` (a first checkpoint locked the game in between), it re-reads and re-checks the rule.
 
+- GameReviewService *(M4C)* - read-only. It loads a game and its checkpoints and hands them to the Domain `GameReviewCalculator` for the timeline and the comparison of two checkpoints. It rejects the same checkpoint twice and treats a checkpoint of another game as not found. It writes nothing.
+
 - GameCheckpointService *(M4B)* - lists checkpoints in game order, saves new ones, and corrects existing ones.
   - It validates the period and clock against the session's stored `GameFormat` (`CheckpointRules.ValidateTiming`).
   - It applies the period-end rules: capture must be enabled and the clock at 0:00.
@@ -63,6 +65,7 @@ It coordinates rule evaluation, diagnostics calculation, rules profile resolutio
 - IGameCheckpointService *(M4B)*
 - IGameCheckpointRepository *(M4B)* - implemented by `CoachHoopsAI.Persistence` (`GameCheckpointRepository`). Writes commit only under the format the caller validated against, and lock it.
 - Result types *(M4B)*: `GameSessionUpdateResult`/`GameSessionUpdateStatus`/`GameSessionWriteStatus` and `CheckpointSaveResult`/`CheckpointSaveStatus`/`CheckpointWriteStatus`
+- IGameReviewService *(M4C)* and its result types `GameReviewResult` and `CheckpointComparisonResult`/`CheckpointComparisonStatus`
 
 ---
 
