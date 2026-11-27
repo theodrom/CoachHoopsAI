@@ -94,6 +94,17 @@ populated from what was actually submitted/used for that analysis (`season`/
 - Whether the clock fits the game's own format is checked by `GameCheckpointService` and returned as `400` keyed `Timing`.
 - Conflicts with stored data return `409` `ProblemDetails`.
 
+### Game review *(M4C)*
+
+`GameReviewController` is read-only. All numbers come from the Domain `GameReviewCalculator`; `GameReviewMappings` only projects them, converting game times to whole seconds. Full field list: `Docs/02-api-contracts.md`.
+
+| Method | Route | Result |
+|--------|-------|--------|
+| `GET` | `/api/game-sessions/{sessionId}/review` | `200`: the game, its timeline in game order, and `canCompare`; `404` for an unknown game |
+| `GET` | `/api/game-sessions/{sessionId}/review/comparison?first=&second=` | `200`: the comparison in game order, whichever id comes first; `400` when an id is missing or both are the same; `404` for an unknown game or a checkpoint not in it |
+
+Inconsistent recorded data (a decreasing score or count) is a `200` with the affected figures withheld and flagged, not an error.
+
 ---
 
 ## Validation

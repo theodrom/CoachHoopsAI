@@ -53,6 +53,9 @@ builder.Services.AddScoped<IValidator<CreateGameCheckpointRequest>, CreateGameCh
 builder.Services.AddScoped<IGameCheckpointRepository, GameCheckpointRepository>();
 builder.Services.AddScoped<IGameCheckpointService, GameCheckpointService>();
 
+// Game review (M4C) - read-only, no new persistence
+builder.Services.AddScoped<IGameReviewService, GameReviewService>();
+
 //OpenAI Client
 builder.Services.Configure<OpenAiOptions>(builder.Configuration.GetSection("OpenAI"));
 var aiProvider = builder.Configuration["Ai:Provider"]?.Trim();

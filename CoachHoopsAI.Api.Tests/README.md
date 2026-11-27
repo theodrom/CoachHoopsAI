@@ -60,6 +60,13 @@ FluentValidation validators.
   - `400` keyed `Timing`
   - `404`
   - an invalid request never reaches the service
+- `GameReviewMappings` (M4C): the acceptance comparison in seconds, points, and
+  margins; null points and the listed side for a decreasing score; interval
+  counts and percentages with their statuses; the timeline with equal elapsed
+  times for end of Q2 and start of Q3.
+- `GameReviewController` (M4C): `404` for an unknown game; `200` for a review and
+  a comparison; `400` for a missing id (without calling the service) or the
+  same checkpoint twice; `404` for an unknown game or checkpoint.
 
 ## Testing boundary
 
@@ -70,8 +77,8 @@ directly. Controller actions are invoked directly on a controller instance with 
 ## Fakes/helpers
 
 Validators and mappings are pure. The controller tests use small hand-written
-fakes of `IGameCheckpointService`/`IGameSessionService`, defined inside the test
-classes.
+fakes of `IGameCheckpointService`/`IGameSessionService`/`IGameReviewService`,
+defined inside the test classes.
 
 ## Running
 
