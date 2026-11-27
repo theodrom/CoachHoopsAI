@@ -62,5 +62,40 @@ namespace CoachHoopsAI.Admin.Helpers
             seconds = (int.Parse(parts[0]) * 60) + int.Parse(parts[1]);
             return true;
         }
+
+        // A moment of the game, e.g. "Q3 4:00" or "OT1 0:00".
+        public static string Moment(int period, int clockSeconds, Models.GameFormatDto format) =>
+            $"{PeriodLabel(period, format)} {FormatClock(clockSeconds)}";
+
+        // My team's margin in words: "Up 3", "Down 10", "Tied".
+        public static string MarginText(int margin) =>
+            margin == 0 ? "Tied" : margin > 0 ? $"Up {margin}" : $"Down {-margin}";
+
+        // A signed change: "+10", "-4", "0".
+        public static string Signed(int value) => value > 0 ? $"+{value}" : value.ToString();
+
+        // A 0..1 ratio as a percentage with one decimal (display-only rounding).
+        public static string Percent(double ratio) =>
+            (ratio * 100).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%";
+
+        // Coach-facing names for the TeamStats count fields used by the API.
+        public static string StatLabel(string stat) => stat switch
+        {
+            "Points" => "Points",
+            "FieldGoalsMade" => "FG made",
+            "FieldGoalsAttempted" => "FG attempted",
+            "ThreePointsMade" => "3P made",
+            "ThreePointsAttempted" => "3P attempted",
+            "FreeThrowsMade" => "FT made",
+            "FreeThrowsAttempted" => "FT attempted",
+            "OffensiveRebounds" => "Offensive rebounds",
+            "DefensiveRebounds" => "Defensive rebounds",
+            "Assists" => "Assists",
+            "Turnovers" => "Turnovers",
+            "Steals" => "Steals",
+            "Blocks" => "Blocks",
+            "PersonalFouls" => "Personal fouls",
+            _ => stat
+        };
     }
 }

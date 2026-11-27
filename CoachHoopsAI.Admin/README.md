@@ -18,6 +18,7 @@ It allows users to:
 - Trigger new analyses from the UI
 - Create, list, and edit game sessions (M4A)
 - Capture, list, and correct game checkpoints, including period-end confirmation (M4B)
+- Review a game's score timeline and compare any two checkpoints (M4C)
 
 ---
 
@@ -35,7 +36,7 @@ It allows users to:
 - **Analysis List**: Paginated, filterable list of all analyses
 - **Analysis Details**: View problem tags, suggestions, diagnostics, applied rules profile, **season, and location** for a single analysis; rules-profile names are reformatted for display (e.g. `Amateur_Default` shows as `Amateur (Default)`)
 - **New Analysis Form**: captures raw box-score stats (made/attempted counts, not percentages) for Team and Opponent, plus Game Format (regulation/overtime structure) and Game Timing (current period, clock remaining) - both required, alongside Level and the existing metadata fields
-- **Games (M4A)**: set up and edit game sessions. The game review comes in a later milestone (M4C).
+- **Games (M4A)**: set up and edit game sessions.
   - `/admin/games` - list of games, newest date first, showing Home, Away, and My team; **New game** button
   - `/admin/games/new` - quick tip-off entry. Required fields come first: **Home team**, **Away team**, **My team** (Home/Away radio buttons labelled with the typed team names, no default, so the coach must pick), **Game date** (prefilled with today in the browser's local time zone, editable for past games), and **Game format** (defaults to 4x10, OT 5). Competition, season, venue, city, neutral site (Unknown/Yes/No), and officials (one per line) sit in a collapsed **More details (optional)** section.
   - `/admin/games/{id}` - reopens the same form for editing, showing the Game ID. The optional section opens automatically if it already has data. Saving keeps the same ID.
@@ -47,7 +48,15 @@ It allows users to:
   - Repeating a save with the same data reports "Already saved". Different data at a taken moment shows the saved checkpoint with an **Edit that checkpoint** button.
   - While a save, period-end confirmation, or correction is in flight, the whole form (inputs, box score, Save/Confirm/Cancel) and the Edit buttons are disabled, and "Saving..." is shown. The handler also ignores a second submission. The form re-enables when the request finishes. On a validation error, conflict, or network failure every entered value stays in place (a failed period-end confirmation also puts back the clock the coach had typed), so the coach can fix or retry without retyping.
   - **Saved checkpoints** table, in game order: period, clock, Home and Away scores, the My-team margin ("Up 3", "Down 10", "Tied"), and the source (Manual / Period end), with "corrected" and "box score" badges. **Edit** loads a checkpoint for an explicit correction. A period-end checkpoint keeps its 0:00 clock, though its period can be corrected.
-- **API Integration**: Uses `IAnalysisApiClient`, `IGameSessionApiClient`, and `IGameCheckpointApiClient` to call the backend. A `409` `ProblemDetails` becomes `ApiConflictException`, carrying the existing checkpoint when the API names one.
+- **Game review (M4C)**: `/admin/games/{id}/review`, read-only. It is linked from each row of the games list (**Review**), from the game page, and from the Checkpoints page. Every number comes from the API (Domain `GameReviewCalculator`); the page only formats it.
+  - Header: matchup, Home and Away, My team, date, format, and the venue and competition when set.
+  - **Score timeline**: saved checkpoints in game order, with game time, the unobserved time since the previous checkpoint, both scores, My team's margin ("Down 10", "Tied"), and the source. A row whose score went down is badged "check score".
+  - With zero or one checkpoint, the page explains that a comparison needs two and links to the Checkpoints page.
+  - **Compare**: tick any two checkpoints (a third tick replaces the earliest pick). The comparison is always in game order and shows the elapsed game time, both scores with points scored, and My team's margin change ("Down 10 → Tied, a margin change of +10").
+  - If a score went down, both recorded scores are shown, with a "Please review these checkpoints" warning linking to the Checkpoints page. Points and margin change are hidden until it is corrected.
+  - **Box score in this interval**: rows appear only for counts recorded for that side at both checkpoints; "-" means unknown and "inconsistent (8 → 7)" a decreasing count. FG%/3P%/FT% show a percentage, "no attempts", or "inconsistent".
+  - The selection is kept in the URL (`?a=&b=`), so a reload, or Back after correcting a checkpoint, shows the comparison with the saved data.
+- **API Integration**: Uses `IAnalysisApiClient`, `IGameSessionApiClient`, `IGameCheckpointApiClient`, and `IGameReviewApiClient` to call the backend. A `409` `ProblemDetails` becomes `ApiConflictException`, carrying the existing checkpoint when the API names one.
 - **Blazor Server**: Real-time UI updates, no client-side build required
 
 ---

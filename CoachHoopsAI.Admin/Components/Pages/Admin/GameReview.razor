@@ -1,0 +1,427 @@
+@page "/admin/games/{Id:guid}/review"
+@rendermode InteractiveServer
+@using CoachHoopsAI.Admin.Helpers
+@using CoachHoopsAI.Admin.Models
+@using CoachHoopsAI.Admin.Services
+@inject IGameReviewApiClient Reviews
+@inject NavigationManager Navigation
+
+@* M4C: read-only game review. Every number shown here is computed by the API (Domain
+   GameReviewCalculator); this page only selects checkpoints and formats results.
+   The two selected checkpoints live in the URL (?a=&b=), so a reload or a return
+   from the Checkpoints page shows the same comparison with freshly saved data. *@
+
+<PageTitle>Game review</PageTitle>
+
+<div class="mb-3 d-flex flex-wrap gap-3">
+    <a href="/admin/games">&larr; Games</a>
+    <a href="@($"/admin/games/{Id}")">Game details</a>
+    <a href="@($"/admin/games/{Id}/checkpoints")" id="review-to-checkpoints">Checkpoints</a>
+</div>
+
+<h1>Game review</h1>
+
+@if (_loading)
+{
+    <div class="alert alert-info" role="status">Loading game review...</div>
+}
+else if (_notFound)
+{
+    <div class="alert alert-warning" role="alert">Game not found.</div>
+}
+else if (_loadError is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        <strong>Could not load the game review.</strong>
+        <div>@_loadError</div>
+        <button class="btn btn-sm btn-outline-danger mt-2" @onclick="ReloadAsync">Retry</button>
+    </div>
+}
+else if (_review is not null)
+{
+    var game = _review.Game;
+
+    <section class="mb-4" id="review-game">
+        <h2 class="h4 mb-1">@game.HomeTeamName vs @game.AwayTeamName</h2>
+        <div class="text-muted">
+            Home: <strong>@game.HomeTeamName</strong> &middot; Away: <strong>@game.AwayTeamName</strong>
+            &middot; My team: <strong>@game.MyTeamName</strong> (@game.MyTeam)
+        </div>
+        <div class="text-muted">
+            @game.GameDate.ToString("yyyy-MM-dd") &middot; @DisplayFormatting.DescribeGameFormat(game.GameFormat)
+            @* The leading space lives inside each span: Blazor drops whitespace-only text between elements. *@
+            @if (!string.IsNullOrWhiteSpace(game.VenueName))
+            {
+                <span> &middot; @game.VenueName</span>
+            }
+            @if (!string.IsNullOrWhiteSpace(game.Competition))
+            {
+                <span> &middot; @game.Competition</span>
+            }
+        </div>
+    </section>
+
+    <h2 class="h5">Score timeline</h2>
+    <p class="text-muted small mb-2">
+        Each row is a saved checkpoint. Play between checkpoints was not observed - "Since previous" is how much game
+        time each gap covers. Select two checkpoints to compare them.
+    </p>
+
+    @if (_review.Timeline.Count == 0)
+    {
+        <div class="alert alert-secondary" id="review-empty">No checkpoints saved for this game yet.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-sm align-middle" id="review-timeline">
+                <thead>
+                    <tr>
+                        <th class="text-center">Compare</th>
+                        <th>Period</th>
+                        <th>Clock</th>
+                        <th>Game time</th>
+                        <th>Since previous</th>
+                        <th>@game.HomeTeamName <span class="text-muted fw-normal">(Home)</span></th>
+                        <th>@game.AwayTeamName <span class="text-muted fw-normal">(Away)</span></th>
+                        <th>My team</th>
+                        <th>Source</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var entry in _review.Timeline)
+                    {
+                        var c = entry.Checkpoint;
+                        var selected = IsSelected(c.Id);
+                        <tr data-checkpoint-id="@c.Id" class="@(selected ? "table-primary" : null)">
+                            <td class="text-center">
+                                <input type="checkbox" class="form-check-input" aria-label="@($"Compare {Moment(c)}")"
+                                       checked="@selected" @onchange="() => ToggleAsync(c.Id)" />
+                            </td>
+                            <td>@PeriodLabel(c.Timing.CurrentPeriod)</td>
+                            <td>@DisplayFormatting.FormatClock(c.Timing.ClockRemainingSeconds)</td>
+                            <td>@DisplayFormatting.FormatClock(entry.ElapsedGameSeconds)</td>
+                            <td>@(entry.SincePreviousSeconds is int gap ? DisplayFormatting.FormatClock(gap) : "-")</td>
+                            <td>@c.HomeScore</td>
+                            <td>@c.AwayScore</td>
+                            <td>@DisplayFormatting.MarginText(entry.MyTeamMargin)</td>
+                            <td>
+                                @(c.Source == "PeriodEnd" ? "Period end" : "Manual")
+                                @if (c.CorrectedUtc is not null)
+                                {
+                                    <span class="badge text-bg-secondary ms-1">corrected</span>
+                                }
+                                @if (entry.ScoreDecreasedSincePrevious)
+                                {
+                                    <span class="badge text-bg-warning ms-1" title="A score is lower than at the previous checkpoint">check score</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (!_review.CanCompare)
+    {
+        <div class="alert alert-info" role="status" id="review-need-two">
+            Comparison needs two saved checkpoints. This game has @_review.Timeline.Count.
+            <a href="@($"/admin/games/{Id}/checkpoints")">Add checkpoints</a>.
+        </div>
+    }
+    else if (_comparison is null && _compareError is null && _apiErrors is null)
+    {
+        <div class="text-muted small mb-3" id="review-select-hint">
+            @(SelectedCount == 1 ? "Select one more checkpoint to compare." : "Select two checkpoints to compare.")
+        </div>
+    }
+
+    @if (_compareError is not null)
+    {
+        <div class="alert alert-danger" role="alert">@_compareError</div>
+    }
+    @if (_apiErrors is { Count: > 0 })
+    {
+        <div class="alert alert-danger" role="alert">
+            @foreach (var message in _apiErrors)
+            {
+                <div>@message</div>
+            }
+        </div>
+    }
+
+    @if (_comparison is { } cmp)
+    {
+        <section class="card mb-4" id="review-comparison">
+            <div class="card-body">
+                <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2">
+                    <h2 class="h5 card-title mb-0" id="comparison-title">@Moment(cmp.From) &rarr; @Moment(cmp.To)</h2>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ClearSelectionAsync">Clear selection</button>
+                </div>
+                <div class="text-muted mb-3" id="comparison-elapsed">
+                    @DisplayFormatting.FormatClock(cmp.ElapsedGameSeconds) of game time
+                    (@DisplayFormatting.FormatClock(cmp.FromElapsedGameSeconds) &rarr; @DisplayFormatting.FormatClock(cmp.ToElapsedGameSeconds))
+                </div>
+
+                @if (!cmp.ScoresConsistent)
+                {
+                    <div class="alert alert-warning" role="alert" id="comparison-review-needed">
+                        <strong>Please review these checkpoints.</strong>
+                        The score for @string.Join(" and ", cmp.DecreasedScoreSides.Select(SideName)) is lower at
+                        @Moment(cmp.To) than at @Moment(cmp.From), but a cumulative score cannot go down. Points scored and the
+                        margin change are hidden until the entries are corrected on the
+                        <a href="@($"/admin/games/{Id}/checkpoints")">Checkpoints page</a>.
+                    </div>
+                }
+
+                <table class="table table-sm align-middle" id="comparison-scores" style="max-width: 40rem">
+                    <thead>
+                        <tr>
+                            <th></th>
+                            <th>@Moment(cmp.From)</th>
+                            <th>@Moment(cmp.To)</th>
+                            @if (cmp.ScoresConsistent)
+                            {
+                                <th>Points scored</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr data-side="Home" class="@(cmp.DecreasedScoreSides.Contains("Home") ? "table-warning" : null)">
+                            <th>@game.HomeTeamName <span class="text-muted fw-normal">(Home)</span> @MyTeamBadge("Home")</th>
+                            <td>@cmp.From.HomeScore</td>
+                            <td>@cmp.To.HomeScore</td>
+                            @if (cmp.ScoresConsistent)
+                            {
+                                <td>@cmp.HomePoints</td>
+                            }
+                        </tr>
+                        <tr data-side="Away" class="@(cmp.DecreasedScoreSides.Contains("Away") ? "table-warning" : null)">
+                            <th>@game.AwayTeamName <span class="text-muted fw-normal">(Away)</span> @MyTeamBadge("Away")</th>
+                            <td>@cmp.From.AwayScore</td>
+                            <td>@cmp.To.AwayScore</td>
+                            @if (cmp.ScoresConsistent)
+                            {
+                                <td>@cmp.AwayPoints</td>
+                            }
+                        </tr>
+                    </tbody>
+                </table>
+
+                <p class="mb-3" id="comparison-margin">
+                    My team (@game.MyTeamName):
+                    <strong>@DisplayFormatting.MarginText(cmp.FromMyTeamMargin)</strong> &rarr;
+                    <strong>@DisplayFormatting.MarginText(cmp.ToMyTeamMargin)</strong>
+                    @if (cmp.MyTeamMarginChange is int swing)
+                    {
+                        <span id="comparison-swing">, a margin change of
+                            <span class="badge @(swing > 0 ? "text-bg-success" : swing < 0 ? "text-bg-danger" : "text-bg-secondary")">@DisplayFormatting.Signed(swing)</span>
+                        </span>
+                    }
+                </p>
+
+                <h3 class="h6">Box score in this interval</h3>
+                @if (StatRows(cmp).Count == 0 && !AnyPercentageShown(cmp))
+                {
+                    <div class="text-muted small" id="comparison-no-stats">
+                        No box-score count was recorded for the same side at both checkpoints.
+                    </div>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-1" id="comparison-stats" style="max-width: 40rem">
+                            <thead>
+                                <tr><th></th><th>@game.HomeTeamName</th><th>@game.AwayTeamName</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var stat in StatRows(cmp))
+                                {
+                                    <tr data-stat="@stat">
+                                        <td class="small">@DisplayFormatting.StatLabel(stat)</td>
+                                        <td>@CountCell(cmp.HomeStats.Count(stat))</td>
+                                        <td>@CountCell(cmp.AwayStats.Count(stat))</td>
+                                    </tr>
+                                }
+                                @foreach (var (label, pick) in PercentageRows)
+                                {
+                                    if (pick(cmp.HomeStats).Status == "Unknown" && pick(cmp.AwayStats).Status == "Unknown")
+                                        continue;
+                                    <tr data-stat="@label">
+                                        <td class="small">@label</td>
+                                        <td>@PercentCell(pick(cmp.HomeStats))</td>
+                                        <td>@PercentCell(pick(cmp.AwayStats))</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="form-text">
+                        Counts appear only when recorded for that side at both checkpoints; "-" means unknown.
+                        Percentages use only this interval's makes and attempts.
+                    </div>
+                }
+            </div>
+        </section>
+    }
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    // The selected checkpoints, in the order the coach picked them.
+    [SupplyParameterFromQuery(Name = "a")] public Guid? A { get; set; }
+    [SupplyParameterFromQuery(Name = "b")] public Guid? B { get; set; }
+
+    private GameReviewDto? _review;
+    private CheckpointComparisonDto? _comparison;
+    private Guid? _loadedId;
+    private (Guid?, Guid?) _comparedSelection;
+
+    private bool _loading = true;
+    private bool _notFound;
+    private string? _loadError;
+    private string? _compareError;
+    private List<string>? _apiErrors;
+
+    private int SelectedCount => (A.HasValue ? 1 : 0) + (B.HasValue ? 1 : 0);
+
+    private static readonly (string Label, Func<IntervalTeamStatsDto, IntervalPercentageDto> Pick)[] PercentageRows =
+    [
+        ("FG%", s => s.FieldGoalPercentage),
+        ("3P%", s => s.ThreePointPercentage),
+        ("FT%", s => s.FreeThrowPercentage)
+    ];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedId != Id)
+        {
+            _loadedId = Id;
+            _comparedSelection = default;
+            await ReloadAsync();
+            return;
+        }
+
+        if (_comparedSelection != (A, B))
+            await CompareSelectionAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        _loading = true;
+        _loadError = null;
+        try
+        {
+            _review = await Reviews.GetAsync(Id);
+            _notFound = _review is null;
+            if (_review is not null)
+                await CompareSelectionAsync();
+        }
+        catch (Exception ex)
+        {
+            _loadError = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task CompareSelectionAsync()
+    {
+        _comparedSelection = (A, B);
+        _comparison = null;
+        _compareError = null;
+        _apiErrors = null;
+
+        // Only compare checkpoints that are still on the timeline.
+        if (A is not Guid a || B is not Guid b || !OnTimeline(a) || !OnTimeline(b))
+            return;
+
+        try
+        {
+            _comparison = await Reviews.CompareAsync(Id, a, b);
+            if (_comparison is null)
+                _compareError = "One of the selected checkpoints no longer exists. Select two checkpoints again.";
+        }
+        catch (ApiValidationException ex)
+        {
+            _apiErrors = ex.Errors.SelectMany(e => e.Value).Distinct().ToList();
+        }
+        catch (Exception ex)
+        {
+            _compareError = ex.Message;
+        }
+    }
+
+    // Checking a third checkpoint replaces the earliest pick, so the two most recent
+    // picks are compared. The comparison itself is always in game order.
+    private Task ToggleAsync(Guid id)
+    {
+        var picks = new List<Guid>();
+        if (A is Guid a) picks.Add(a);
+        if (B is Guid b) picks.Add(b);
+
+        if (!picks.Remove(id))
+        {
+            picks.Add(id);
+            if (picks.Count > 2) picks.RemoveAt(0);
+        }
+
+        return NavigateToSelectionAsync(picks.ElementAtOrDefault(0), picks.ElementAtOrDefault(1));
+    }
+
+    private Task ClearSelectionAsync() => NavigateToSelectionAsync(Guid.Empty, Guid.Empty);
+
+    private Task NavigateToSelectionAsync(Guid first, Guid second)
+    {
+        var uri = Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
+        {
+            ["a"] = first == Guid.Empty ? null : first,
+            ["b"] = second == Guid.Empty ? null : second
+        });
+        Navigation.NavigateTo(uri, replace: true);
+        return Task.CompletedTask;
+    }
+
+    private bool IsSelected(Guid id) => A == id || B == id;
+
+    private bool OnTimeline(Guid id) => _review!.Timeline.Any(t => t.Checkpoint.Id == id);
+
+    private string PeriodLabel(int period) => DisplayFormatting.PeriodLabel(period, _review!.Game.GameFormat);
+
+    private string Moment(GameCheckpointDto c) =>
+        DisplayFormatting.Moment(c.Timing.CurrentPeriod, c.Timing.ClockRemainingSeconds, _review!.Game.GameFormat);
+
+    private string SideName(string side) => side == "Home" ? $"{_review!.Game.HomeTeamName} (Home)" : $"{_review!.Game.AwayTeamName} (Away)";
+
+    private RenderFragment? MyTeamBadge(string side) => _review!.Game.MyTeam == side
+        ? @<span class="badge text-bg-primary ms-1">My team</span>
+        : null;
+
+    // A count row is shown when either side has something to show (a value or a flag).
+    private static List<string> StatRows(CheckpointComparisonDto cmp) =>
+        cmp.HomeStats.Counts.Select(c => c.Stat)
+            .Where(stat => cmp.HomeStats.Count(stat)?.Status != "Unknown" || cmp.AwayStats.Count(stat)?.Status != "Unknown")
+            .ToList();
+
+    private static bool AnyPercentageShown(CheckpointComparisonDto cmp) =>
+        PercentageRows.Any(p => p.Pick(cmp.HomeStats).Status != "Unknown" || p.Pick(cmp.AwayStats).Status != "Unknown");
+
+    private static RenderFragment CountCell(IntervalCountDto? count) => count?.Status switch
+    {
+        "Known" => @<span>@count.Value</span>,
+        "Decreased" => @<span class="text-danger" title="A cumulative count cannot go down - review these checkpoints">inconsistent (@count.From &rarr; @count.To)</span>,
+        _ => @<span class="text-muted" title="Not recorded for this side at both checkpoints">-</span>
+    };
+
+    private static RenderFragment PercentCell(IntervalPercentageDto p) => p.Status switch
+    {
+        "Available" => @<span>@DisplayFormatting.Percent(p.Value!.Value)</span>,
+        "NoAttempts" => @<span class="text-muted">no attempts</span>,
+        "Inconsistent" => @<span class="text-danger" title="More makes than attempts in this interval - review these checkpoints">inconsistent</span>,
+        _ => @<span class="text-muted">-</span>
+    };
+}
