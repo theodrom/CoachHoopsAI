@@ -1,0 +1,40 @@
+/* Guided stretch review: presentation only. */
+
+.review-tabular {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Larger tap targets for the answers on a phone. */
+.stretch-option {
+    min-height: 2rem;
+    padding-top: .15rem;
+}
+
+.stretch-option .form-check-input {
+    width: 1.25em;
+    height: 1.25em;
+}
+
+/* The draft is visibly a draft: dashed border, tinted, never mistaken for the record. */
+.stretch-draft {
+    border: 2px dashed var(--bs-warning-border-subtle);
+    background: var(--bs-warning-bg-subtle);
+    overflow-wrap: anywhere;
+}
+
+#stretch-heading:focus,
+#stretch-question-legend:focus,
+#stretch-draft-heading:focus {
+    outline: none;
+}
+
+/* The saved draft: solid border, so it reads as kept - and distinct from the dashed preview. */
+.stretch-saved {
+    border: 2px solid var(--bs-success-border-subtle);
+    background: var(--bs-success-bg-subtle);
+    overflow-wrap: anywhere;
+}
+
+#stretch-saved-heading:focus {
+    outline: none;
+}

@@ -113,8 +113,10 @@ and checkpoints, and stores or judges nothing.
     status is `NoAttempts`, `Unknown`, or `Inconsistent`, with no value. Full
     precision, no rounding.
 
-These are facts about the recorded data, not findings. See
-`Docs/ADR-0007-game-review.md`.
+These are facts about the recorded data, not findings. There is deliberately no
+"game ended" rule: nothing stored establishes completion (see
+`Docs/ADR-0007-game-review.md`, "Game completion is not established").
+See `Docs/ADR-0007-game-review.md`.
 
 ### Staff review (first slice, after M4C)
 

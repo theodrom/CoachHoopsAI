@@ -28,16 +28,27 @@ Repository-specific instructions for AI-assisted development on CoachHoopsAI.
   See `Docs/09-testing.md`.
 - Staff review (first slice after M4C, ADR-0008) is implemented and hardened
   (stale-correction conflicts, observation retries), uncommitted as of
-  2026-12-02. Snapshot then: 638 passing test cases with
+  2026-12-02. The coach-facing Game review layout (summary card with the latest
+  recorded score - never a "final" score - timeline with explicit unobserved gaps, comparison
+  beside it or behind a phone selection bar, observations section) was added on
+  top, also uncommitted; its unreleased `gameEnded` flag was then removed (see
+  "Milestone 4C" below). Snapshot then: 638 passing test cases with
   `COACHHOOPSAI_TEST_SQLSERVER` set; without it, 615 passed + 13 skipped (the 13
   skipped methods expand to 23 SQL Server cases; 615 + 23 = 638).
+- Guided stretch review save/resume (ADR-0010) is implemented, uncommitted as of
+  2026-12-02, including the evidence-checked save boundary. Snapshot: 739 passing
+  test cases with `COACHHOOPSAI_TEST_SQLSERVER` set (Domain 255, Application 117,
+  Api 253, Infrastructure 15, Persistence 99); without it, 689 passed + 19 skipped
+  (19 skipped methods = 4 facts + 13 two-row theories + 2 ten-row theories = 50 SQL
+  Server cases; 689 + 50 = 739).
 - Five test projects, no mocking framework, hand-written fakes only:
   - `CoachHoopsAI.Domain.Tests` - `StatRulesEngine` rules/boundaries,
     `GameFormat`/`GameTiming`, the M2 calculated-metrics calculators
     (`CalculatedMetricsCalculator`, `GameCalculatedMetricsCalculator`),
-    checkpoint rules (M4B), and `GameReviewCalculator` (M4C).
-  - `CoachHoopsAI.Application.Tests` - `GameAnalysisService`/`AnalysisHistoryService` orchestration and persisted-record building, plus the session, checkpoint, review, and observation services, via hand-written fakes.
-  - `CoachHoopsAI.Api.Tests` - request/response mapping (`AnalyzeGameMappings`, session, checkpoint, and review mappings), FluentValidation validators, and (M4B/M4C onwards) controller outcome-to-status mapping with fake services.
+    checkpoint rules (M4B), `GameReviewCalculator` (M4C), and the stretch
+    review pair/answers/evidence/fingerprint.
+  - `CoachHoopsAI.Application.Tests` - `GameAnalysisService`/`AnalysisHistoryService` orchestration and persisted-record building, plus the session, checkpoint, review, observation, and stretch review services, via hand-written fakes.
+  - `CoachHoopsAI.Api.Tests` - request/response mapping (`AnalyzeGameMappings`, session, checkpoint, review, and stretch review mappings), FluentValidation validators, and (M4B/M4C onwards) controller outcome-to-status mapping with fake services.
   - `CoachHoopsAI.Infrastructure.Tests` - the internal-identifier leak filter and `ModelName` on `OpenAiSuggestionClientHttp`, against a faked HTTP transport - **no real OpenAI calls**.
   - `CoachHoopsAI.Persistence.Tests` - `GameSessionRepository`,
     `GameCheckpointRepository`, and their EF mapping against **in-memory
@@ -698,6 +709,18 @@ Full detail is in `Docs/ADR-0007-game-review.md`, `Docs/02-api-contracts.md`
 - Admin: `/admin/games/{id}/review`, linked from the games list, the game page,
   and the Checkpoints page. The two selected checkpoints are kept in the URL
   (`?a=&b=`), so reload and Back-after-correction show the saved data.
+- **Game completion is not established - do not infer it.** `GameFormat` has no
+  tie/overtime rule (`OvertimePeriodMinutes` > 0 is only a length) and
+  `GameSession` has no status. A 0:00 checkpoint establishes "End of Q4"/"End of
+  OT1" only. The review shows the latest recorded score, never "Final", "won by",
+  or "Game over", and does not assume a tie means overtime. An unreleased
+  `gameEnded`/`EndsGame` was removed for this reason; a real "final" needs stored
+  state (e.g. a coach-confirmed result), not a checkpoint heuristic.
+- Coach-facing layout (Admin, `GameReview.razor` + `.razor.css`): summary card
+  (matchup, latest score, Data check summary), "How the game developed" (timeline
+  with explicit unobserved gaps from the API's `sincePreviousSeconds`, comparison
+  in a sticky side panel on desktop, a bottom selection bar on a phone), then
+  "What the coaches saw" (observations). Presentation only - no new numbers.
 - The opt-in SQL Server test harness (`SqlServerTestDatabase`) uses a 60s connect
   timeout and `PoolBlockingPeriod.NeverBlock`. A ~15s login stall on the dev server
   had cascaded into all 12 cases failing at once. Do not revert to the defaults.
@@ -752,8 +775,71 @@ Full detail is in `Docs/ADR-0008-staff-review.md` and `Docs/02-api-contracts.md`
 - Staff Review is a **local prototype**. Verification covers checkpoint data
   only (moment, scores, box score). Sign-in and team roles are a separate
   implementation; keep the "name not verified" label until then.
+- Admin: Game review shows the summary, per-row Data check badge + Verify +
+  Correct (opens `/admin/games/{id}/checkpoints?edit=&returnUrl=`, only this
+  game's review accepted as `returnUrl`), an unverified-endpoint note on
+  comparisons, and the observations section. Admin never computes statuses.
 - Not in this slice: AI summaries, questionnaires, priority approval, practice
   planning, pre-game follow-up; no bulk "verify all" (deliberate).
+
+## Guided stretch review (first guided post-game review) - implemented
+
+Full detail is in `Docs/ADR-0009-guided-stretch-review.md` (questions, draft wording)
+and `Docs/ADR-0010-stretch-review-save-resume.md` (save and resume). Uncommitted as of
+2026-12-02.
+
+- **Review this stretch** on a Game review comparison opens a guided review of that
+  pair (`Components/Pages/Admin/StretchReview.razor`). One predefined question, "What
+  stood out in this stretch?", with checkboxes, an optional follow-up for "We were
+  slow getting back", Other, "I'm not sure", and Skip. Choice ids are stable and
+  validated in the Domain (`StretchQuestions`/`StretchAnswers`, `Domain.StretchReviews`);
+  Admin's `Models/StretchReview.cs` holds the labels and wording.
+- The draft is **deterministic** (`StretchDraftBuilder`), built only from the API's
+  `StretchEvidence` and the answers. It describes recorded change only - never a cause,
+  a judgment, or the game ending. Observations are shown as **"not linked to this
+  stretch"** with their writer and "name not verified", unmerged. The draft says the
+  comparison cannot by itself establish a cause; it never claims only two scores exist
+  or that the stretch was unobserved.
+- **Saving is explicit (ADR-0010).** Opening, answering, and previewing write nothing;
+  only **Save draft** writes. **One shared draft per game and pair** (`StretchPair`
+  normalizes the order; unique index), listed on Game review under **Saved stretch
+  reviews** (Up to date / Data changed since saved / Checkpoint deleted). The page
+  shows *Not saved* / *Unsaved changes* / *Saved draft* (`#stretch-save-state`). Drafts
+  have **no author and no approval status**; keep it that way until staff sign-in.
+- **The evidence is derived on the server, never taken from the client**: team names,
+  format, both checkpoints' id/revision/verification status/moment/score, the
+  comparison values, and all observations, with a canonical SHA-256 `Fingerprint()`.
+  The draft text is not stored; it is rebuilt from saved answers + saved evidence.
+  Interval box-score counts are not in the evidence (a box-score correction still
+  changes it via the revision).
+- **A save checks both the version and the evidence** (`PUT .../stretch-reviews/pair`):
+  same `operationId` as the stored version -> retry (`200`, or `409 OperationIdReused`
+  for different content); version != `expectedVersion` -> `409 DraftConflict`; missing
+  checkpoint -> `409 CheckpointMissing`; fingerprint != `reviewedEvidenceFingerprint`
+  -> `409 EvidenceChanged`. The update is one conditional
+  `UPDATE ... WHERE Version = @expected`. **Do not drop that predicate**: the SQL Server
+  negative control fails without it (RCSI off and on). Do not let a retry overwrite a
+  newer save, and do not accept evidence from the client.
+- **The write re-checks the evidence while holding its rows**: one transaction claims
+  the game's session row, then both checkpoint rows (no-op conditional `UPDATE`s),
+  re-derives the evidence (`StretchEvidence.ForPair`), and writes only if the
+  fingerprint is unchanged. Every evidence writer takes one of those locks
+  (checkpoint writes and observation adds claim the session row; game updates update
+  it; verify/delete lock the checkpoint row), so a change commits either before the
+  write (refused) or after it (reopened draft shows `Changed`). **Do not drop the
+  re-check or either claim, and keep the session-then-checkpoint order**: the
+  boundary tests (`StretchReviewEvidenceBoundarySqlServerTests`) fail without each,
+  and claiming checkpoints first deadlocks with a correction.
+- **Refreshing is explicit and replaces nothing**: on reopen, a changed evidence is
+  listed (what changed) with the saved version kept readable; Preview reads the
+  current data with the answers kept, and only a later save replaces the saved draft.
+  A deleted checkpoint leaves the draft readable but not refreshable (no FK from drafts
+  to checkpoints).
+- **A preview never outlives its data**: Preview re-reads the pair first; a change
+  while a preview is shown withdraws it (answers kept); another selected pair closes
+  the review. An open review is in the URL (`&stretch=true`); unsaved answers are not.
+- Migration `20261202210211_AddStretchReviewDrafts` (new `StretchReviewDrafts` table
+  only). No Admin test project exists; the Admin flow is covered by browser checks.
 
 ## Decisions that must survive a fresh conversation
 

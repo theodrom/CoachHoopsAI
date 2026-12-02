@@ -11,6 +11,7 @@ namespace CoachHoopsAI.Persistence
         public DbSet<GameSessionEntity> GameSessions => Set<GameSessionEntity>();
         public DbSet<GameCheckpointEntity> GameCheckpoints => Set<GameCheckpointEntity>();
         public DbSet<GameObservationEntity> GameObservations => Set<GameObservationEntity>();
+        public DbSet<StretchReviewDraftEntity> StretchReviewDrafts => Set<StretchReviewDraftEntity>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -41,6 +42,7 @@ namespace CoachHoopsAI.Persistence
             ConfigureGameSessions(modelBuilder);
             ConfigureGameCheckpoints(modelBuilder);
             ConfigureGameObservations(modelBuilder);
+            ConfigureStretchReviewDrafts(modelBuilder);
         }
 
         private static void ConfigureGameSessions(ModelBuilder modelBuilder)
@@ -139,6 +141,35 @@ namespace CoachHoopsAI.Persistence
             o.Property(x => x.Text).IsRequired().HasMaxLength(4000);
 
             o.Property(x => x.CreatedUtc).HasConversion(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+        }
+
+        // Guided stretch review: one shared saved draft per game and checkpoint pair.
+        private static void ConfigureStretchReviewDrafts(ModelBuilder modelBuilder)
+        {
+            var d = modelBuilder.Entity<StretchReviewDraftEntity>();
+
+            d.ToTable("StretchReviewDrafts");
+            d.HasKey(x => x.Id);
+
+            d.HasOne<GameSessionEntity>()
+                .WithMany()
+                .HasForeignKey(x => x.GameSessionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // No foreign key to the checkpoints: a draft outlives a deleted checkpoint
+            // and stays readable from its saved evidence.
+
+            // One draft per game and pair (stored in StretchPair order), so two first
+            // saves of the same pair can never both commit.
+            d.HasIndex(x => new { x.GameSessionId, x.FirstCheckpointId, x.SecondCheckpointId }).IsUnique();
+
+            d.Property(x => x.Version).IsConcurrencyToken();
+            d.Property(x => x.AnswersJson).IsRequired();
+            d.Property(x => x.EvidenceJson).IsRequired();
+            d.Property(x => x.EvidenceFingerprint).IsRequired().HasMaxLength(64);
+
+            d.Property(x => x.CreatedUtc).HasConversion(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+            d.Property(x => x.SavedUtc).HasConversion(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
         }
     }
 }

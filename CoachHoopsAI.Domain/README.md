@@ -54,6 +54,16 @@ It defines the concepts, language, and deterministic rules used to analyze games
 - `GameObservations.GameObservation` - append-only staff observation with a self-declared `AuthorName` and the client-generated `OperationId` of its submission; `HasSameContentAs` tells a retry of the same submission (same trimmed author and text) from a reused id
 - See `Docs/ADR-0008-staff-review.md`
 
+### Guided stretch review: save and resume
+
+`CoachHoopsAI.Domain.StretchReviews`:
+
+- `StretchPair` - the pair of checkpoints, normalized (`Of(a, b)` in either order gives the same pair; rejects the same checkpoint twice and empty ids)
+- `StretchQuestions`/`StretchAnswers` - the stable choice and follow-up ids, `Problems()` (what is invalid), `Normalized()` (question order, trimmed Other), and `SameAs()`
+- `StretchEvidence` - what a review is based on, built by `Create` from the game, the two checkpoints (through `GameReviewCalculator.Compare`, in game order) and the observations: team names, My team, format numbers, each checkpoint's id/revision/verification status/moment/score, the comparison values, and the observations (not linked to the stretch). No interval box-score counts. `ForPair(details, first, second, observations)` is the one builder both the service's check and the save's write guard use. `Fingerprint()` is a SHA-256 over an explicit, length-prefixed canonical text
+- `StretchReviewDraft` - a saved draft: pair, `Version`, answers, evidence and its fingerprint, `LastOperationId`, timestamps; no author and no approval status. `IsSameSave` recognizes a retry
+- See `Docs/ADR-0010-stretch-review-save-resume.md`
+
 ### Enums
 
 - Level

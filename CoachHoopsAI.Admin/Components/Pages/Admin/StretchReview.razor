@@ -1,0 +1,846 @@
+@using CoachHoopsAI.Admin.Helpers
+@using CoachHoopsAI.Admin.Models
+@using CoachHoopsAI.Admin.Services
+@inject IStretchReviewApiClient StretchReviews
+
+@* Guided post-game review of one stretch (a pair of checkpoints, in either order).
+
+   Opening, answering and previewing write nothing. Only "Save draft" writes: one shared
+   draft per game and pair (local handoff prototype - no verified author, no approval).
+
+   Every draft text is built from evidence the API derived from the stored data: the
+   preview from the evidence now, the saved draft from the evidence it was saved with. A
+   preview never outlives its evidence: when the data changes it is withdrawn (answers
+   kept), and a save names both the evidence it previewed and the saved version it
+   replaces, so the API refuses a stale preview or an overwrite of someone else's save. *@
+
+<section class="card border-primary shadow-sm mt-4" id="stretch-review" aria-labelledby="stretch-heading">
+    <div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-1">
+            <div>
+                <div class="text-uppercase small fw-semibold text-primary">Review this stretch</div>
+                <h3 class="h5 mb-0" id="stretch-heading" tabindex="-1" @ref="_heading">@Title</h3>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="stretch-close" @onclick="OnClose">Close</button>
+        </div>
+        <p class="small text-muted mb-2" id="stretch-unsaved-note">
+            Answering and previewing save nothing. <strong>Save draft</strong> keeps one shared draft for this stretch that anyone
+            opening it can continue; until then your answers stay on this page only. Saved drafts have no verified author and
+            no approval status.
+        </p>
+        <div class="mb-3" id="stretch-save-state" data-state="@SaveState" role="status">
+            @switch (SaveState)
+            {
+                case "saved":
+                    <span class="badge text-bg-success">Saved draft</span>
+                    <span class="small ms-1">Version @_saved!.Version, saved @Utc(_saved.SavedUtc). No unsaved changes.</span>
+                    break;
+                case "unsaved":
+                    <span class="badge text-bg-warning">Unsaved changes</span>
+                    <span class="small ms-1">
+                        @(_saved is null
+                            ? "Nothing is saved for this stretch yet. Your answers stay on this page until you save."
+                            : $"Your answers or preview differ from saved version {_saved.Version}. They stay on this page until you save.")
+                    </span>
+                    break;
+                default:
+                    <span class="badge text-bg-light border">Not saved</span>
+                    <span class="small ms-1">Nothing is saved for this stretch yet.</span>
+                    break;
+            }
+        </div>
+
+        @if (_loading)
+        {
+            <div class="text-muted" id="stretch-loading">Loading this stretch...</div>
+        }
+        else if (_loadError is not null)
+        {
+            <div class="alert alert-danger" role="alert" id="stretch-load-error">@_loadError</div>
+        }
+        else
+        {
+            @if (_current is null && _saved is not null)
+            {
+                <div class="alert alert-warning" role="alert" id="stretch-missing">
+                    <strong>This stretch can no longer be refreshed.</strong>
+                    @MissingText() The two checkpoints cannot be compared any more, so the draft cannot be previewed or saved
+                    again for this pair. The saved draft below stays readable exactly as it was saved. To review a stretch that still
+                    exists, select two checkpoints on the timeline.
+                </div>
+            }
+
+            @if (_changeLines is { Count: > 0 })
+            {
+                <div class="alert alert-warning" role="alert" id="stretch-changed">
+                    <div class="fw-semibold">@_changeIntro</div>
+                    <ul class="mb-1 small" data-section="changes">
+                        @foreach (var line in _changeLines)
+                        {
+                            <li data-line="@line.Key">@line.Text</li>
+                        }
+                    </ul>
+                    <div class="small">Your answers are kept. Check the stretch below, then preview again before saving.</div>
+                </div>
+            }
+
+            @if (InConflict)
+            {
+                <div class="alert alert-danger" role="alert" id="stretch-conflict">
+                    <div class="fw-semibold">
+                        Someone else saved this stretch review (version @_saved!.Version, @Utc(_saved.SavedUtc))
+                        @(_openedVersion is int v ? $"after version {v}, which you opened." : "after you opened it.")
+                    </div>
+                    <div class="small mb-2">
+                        Nothing of yours was saved. Their version is shown under "Saved draft" below; your answers are still in the form.
+                        Choose how to continue:
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-danger" id="stretch-conflict-keep" @onclick="KeepMineAfterConflict">
+                            Keep my answers (my next save replaces version @_saved.Version)
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="stretch-conflict-load" @onclick="LoadTheirsAfterConflict">
+                            Load version @_saved.Version's answers (discard mine)
+                        </button>
+                    </div>
+                </div>
+            }
+
+            @* ---- The saved draft, as saved (its own evidence; never the current data) ---- *@
+            @if (_saved is { } saved)
+            {
+                var savedDraft = StretchDraftBuilder.Build(saved.Evidence, saved.Answers.ToSnapshot());
+                IReadOnlyList<StretchLine> savedChanges = _current is null ? Array.Empty<StretchLine>() : StretchEvidenceChanges.Describe(saved.Evidence, _current);
+                <section class="stretch-saved rounded p-3 mb-3" id="stretch-saved" data-version="@saved.Version" aria-labelledby="stretch-saved-heading">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <h4 class="h6 mb-0" id="stretch-saved-heading" tabindex="-1" @ref="_savedHeading">Saved draft &middot; version @saved.Version</h4>
+                        <span class="badge text-bg-success" id="stretch-saved-status">Saved</span>
+                        <span class="badge text-bg-light border" title="There is no staff sign-in yet">no verified author &middot; no approval</span>
+                    </div>
+                    <div class="small text-muted mb-2" id="stretch-saved-meta">
+                        Saved @Utc(saved.SavedUtc) (first saved @Utc(saved.CreatedUtc)). Built from the data as it was when saved.
+                    </div>
+                    @if (savedChanges.Count > 0)
+                    {
+                        <div class="alert alert-info py-2 small" role="status" id="stretch-saved-changed">
+                            <div class="fw-semibold">The recorded data changed since this draft was saved:</div>
+                            <ul class="mb-1" data-section="saved-changes">
+                                @foreach (var line in savedChanges)
+                                {
+                                    <li data-line="@line.Key">@line.Text</li>
+                                }
+                            </ul>
+                            The saved version below is unchanged. To update it, preview with the current data (your answers are kept),
+                            check the preview, then save.
+                        </div>
+                    }
+                    @DraftBody(savedDraft, "Answers (saved)")
+                </section>
+            }
+
+            @if (_current is { } cur)
+            {
+                @* ---- The recorded stretch now (from the API's current evidence) ---- *@
+                <div class="mb-3" id="stretch-facts">
+                    <div class="small fw-semibold mb-1">Recorded now</div>
+                    <div class="row g-2 align-items-stretch">
+                        @foreach (var (cp, role) in new[] { (cur.From, "from"), (cur.To, "to") })
+                        {
+                            <div class="col-6">
+                                <div class="border rounded p-2 h-100" data-moment="@role">
+                                    <div class="fw-semibold">@StretchDraftBuilder.MomentLabel(cur, cp)</div>
+                                    <div class="review-tabular">@cur.Game.HomeTeamName @cp.HomeScore &ndash; @cp.AwayScore @cur.Game.AwayTeamName</div>
+                                    <div class="small">@cur.Game.MyTeamName @(DisplayFormatting.MarginText(role == "from" ? cur.FromMyTeamMargin : cur.ToMyTeamMargin).ToLowerInvariant())</div>
+                                    <div class="mt-1" data-verification="@cp.VerificationStatus">@VerificationBadge(cp.VerificationStatus)</div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                    <div class="mt-2" id="stretch-change">
+                        @DisplayFormatting.FormatClock(cur.ElapsedGameSeconds) of game time
+                        @if (cur.MyTeamMarginChange is int change)
+                        {
+                            <span>&middot; margin for @cur.Game.MyTeamName: <strong>@(change == 0 ? "no change" : DisplayFormatting.Signed(change))</strong></span>
+                        }
+                        else
+                        {
+                            <span class="text-danger">&middot; points and margin change withheld: a recorded score goes down - review these checkpoints</span>
+                        }
+                    </div>
+                    <div class="form-text" id="stretch-scope">This comparison shows the change between the two selected checkpoints. On its own it cannot establish what caused that change.</div>
+                </div>
+
+                @* ---- The question ---- *@
+                <fieldset id="stretch-question" disabled="@Busy">
+                    <legend class="h6 mb-1" id="stretch-question-legend" tabindex="-1" @ref="_questionLegend">@StretchQuestions.Question</legend>
+                    <div class="form-text mt-0 mb-2">
+                        Tick anything you noticed - there are no right answers. You can say you're not sure, or skip the question.
+                        @if (_saved is not null)
+                        {
+                            <span id="stretch-answers-restored">The saved answers are filled in; change them to update the draft.</span>
+                        }
+                    </div>
+
+                    @foreach (var choice in StretchQuestions.Choices)
+                    {
+                        var id = choice.Id;
+                        <div class="form-check stretch-option">
+                            <input class="form-check-input" type="checkbox" id="stretch-choice-@id" data-choice="@id"
+                                   checked="@_answers.Choices.Contains(id)" @onchange="e => SetChoice(id, (bool)e.Value!)" />
+                            <label class="form-check-label" for="stretch-choice-@id">@choice.Label</label>
+                        </div>
+                        if (id == StretchQuestions.SlowGettingBack && _answers.Choices.Contains(id))
+                        {
+                            <fieldset class="ms-4 mb-2 ps-3 border-start" id="stretch-followup">
+                                <legend class="small fw-semibold mb-1">
+                                    @StretchQuestions.SlowGettingBackFollowUp <span class="fw-normal text-muted">(optional - you can leave this blank)</span>
+                                </legend>
+                                @foreach (var option in StretchQuestions.SlowGettingBackWhen)
+                                {
+                                    var optionId = option.Id;
+                                    <div class="form-check stretch-option">
+                                        <input class="form-check-input" type="radio" name="stretch-followup" id="stretch-followup-@optionId"
+                                               data-followup="@optionId" checked="@(_answers.SlowBackWhen == optionId)"
+                                               @onchange="() => SetFollowUp(optionId)" />
+                                        <label class="form-check-label small" for="stretch-followup-@optionId">@option.Label</label>
+                                    </div>
+                                }
+                                @if (_answers.SlowBackWhen is not null)
+                                {
+                                    <button type="button" class="btn btn-link btn-sm p-0" id="stretch-followup-clear" @onclick="() => SetFollowUp(null)">Leave blank</button>
+                                }
+                            </fieldset>
+                        }
+                    }
+
+                    <div class="form-check stretch-option">
+                        <input class="form-check-input" type="checkbox" id="stretch-other" checked="@_answers.OtherChecked"
+                               @onchange="e => SetOther((bool)e.Value!)" />
+                        <label class="form-check-label" for="stretch-other">Other</label>
+                    </div>
+                    @if (_answers.OtherChecked)
+                    {
+                        <div class="ms-4 mb-2">
+                            <label class="visually-hidden" for="stretch-other-text">What else stood out?</label>
+                            <input type="text" class="form-control form-control-sm" id="stretch-other-text" maxlength="300"
+                                   placeholder="What else stood out? (optional)"
+                                   value="@_answers.OtherText" @oninput="e => SetOtherText(e.Value as string)" />
+                        </div>
+                    }
+
+                    <hr class="my-2" />
+                    <div class="form-check stretch-option">
+                        <input class="form-check-input" type="checkbox" id="stretch-not-sure" checked="@_answers.NotSure"
+                               @onchange="e => SetNotSure((bool)e.Value!)" />
+                        <label class="form-check-label" for="stretch-not-sure">I'm not sure</label>
+                        <div class="form-text mt-0">On its own, or alongside anything you ticked.</div>
+                    </div>
+                </fieldset>
+
+                <div class="d-flex flex-wrap gap-2 mt-3">
+                    <button type="button" class="btn btn-primary" id="stretch-generate" disabled="@Busy" @onclick="GenerateAsync">
+                        @(_generating ? "Reading current data..." : _preview is null ? "Preview draft" : "Preview again")
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary" id="stretch-skip" disabled="@Busy" @onclick="SkipAsync">
+                        Skip this question
+                    </button>
+                </div>
+            }
+
+            @if (_error is not null)
+            {
+                <div class="alert alert-danger mt-2" role="alert" id="stretch-error">@_error</div>
+            }
+
+            @* ---- The preview (unsaved; built from the current evidence) ---- *@
+            @if (_preview is { } d)
+            {
+                <section class="stretch-draft rounded p-3 mt-3" id="stretch-draft" aria-labelledby="stretch-draft-heading">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <h4 class="h6 mb-0" id="stretch-draft-heading" tabindex="-1" @ref="_draftHeading">Preview: @Title</h4>
+                        <span class="badge text-bg-warning" id="stretch-draft-status">@(PreviewIsSaved ? "Preview · same as saved" : "Preview · not saved")</span>
+                    </div>
+                    <div class="small text-muted mb-2" id="stretch-draft-generated">
+                        Built from the recorded data when you pressed Preview and your answers at that moment. It is not part of the game
+                        record@(PreviewIsSaved ? "" : " and is not saved until you press Save draft").
+                    </div>
+
+                    @if (_answers.Snapshot() != d.Answers)
+                    {
+                        <div class="alert alert-info py-2 small" role="status" id="stretch-draft-outdated">
+                            Your answers changed since this preview. Preview again to include them before saving.
+                        </div>
+                    }
+                    @if (!Observations.Select(o => o.Id).ToHashSet().SetEquals(d.Observations.Select(o => o.Id)))
+                    {
+                        <div class="alert alert-info py-2 small" role="status" id="stretch-draft-observations-changed">
+                            Staff observations changed since this preview. Preview again to include the current ones.
+                        </div>
+                    }
+
+                    @DraftBody(d, "Your answers")
+
+                    <div class="d-flex flex-wrap gap-2 align-items-center">
+                        <button type="button" class="btn btn-success" id="stretch-save" disabled="@(SaveBlockedReason is not null || Busy)" @onclick="SaveAsync">
+                            @(_saving ? "Saving..." : _saved is null || InConflict ? "Save draft" : $"Save draft (replaces version {_saved.Version})")
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-primary" id="stretch-revise" @onclick="ReviseAsync">Revise answers</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="stretch-discard" @onclick="DiscardPreview">Discard preview</button>
+                    </div>
+                    @if (SaveBlockedReason is { } why && !_saving)
+                    {
+                        <div class="form-text" id="stretch-save-hint">@why</div>
+                    }
+                </section>
+            }
+            else if (_current is not null && _saved is null)
+            {
+                <div class="form-text mt-2" id="stretch-save-hint">Preview the draft to check it, then save it to share it with the staff.</div>
+            }
+
+            @if (_saveMessage is not null)
+            {
+                <div class="alert alert-success mt-2" role="status" id="stretch-save-result">@_saveMessage</div>
+            }
+            @if (_saveUncertain is not null)
+            {
+                <div class="alert alert-warning mt-2" role="alert" id="stretch-save-uncertain">
+                    <strong>We could not confirm whether the draft was saved</strong> (@_saveUncertain). Your answers are kept.
+                    Press Save draft again to retry: a retry will not save a second copy or overwrite a newer save.
+                </div>
+            }
+            @if (_saveError is not null)
+            {
+                <div class="alert alert-danger mt-2" role="alert" id="stretch-save-error">@_saveError</div>
+            }
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid GameId { get; set; }
+
+    /// <summary>The two checkpoints of the stretch, in either order.</summary>
+    [Parameter, EditorRequired] public Guid FirstId { get; set; }
+    [Parameter, EditorRequired] public Guid SecondId { get; set; }
+
+    /// <summary>The page's current comparison of the pair (null if it cannot be compared). Used only
+    /// to notice that the recorded data changed while the review is open.</summary>
+    [Parameter] public CheckpointComparisonDto? Comparison { get; set; }
+
+    /// <summary>The page's current staff observations; a change re-reads this review's evidence.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<GameObservationDto> Observations { get; set; } = default!;
+
+    /// <summary>Re-reads the page (review, comparison, observations, saved list) after this review
+    /// learned that the data changed, so the page shows the same data.</summary>
+    [Parameter] public Func<Task>? RefreshPage { get; set; }
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    /// <summary>A draft was saved (the page refreshes its list of saved reviews).</summary>
+    [Parameter] public EventCallback OnSaved { get; set; }
+
+    private readonly StretchAnswers _answers = new();
+
+    private bool _loading = true;
+    private string? _loadError;
+
+    // The latest saved version the API returned, and the version the coach's work is
+    // based on (null: nothing was saved when they opened it). They differ only when
+    // someone else saved in between: a conflict the coach must resolve before saving.
+    private StretchReviewDraftDto? _saved;
+    private int? _openedVersion;
+
+    // The evidence the data gives now (null: a checkpoint is missing).
+    private StretchEvidenceDto? _current;
+    private List<Guid> _missing = new();
+
+    // Unsaved preview, built from _current at one moment.
+    private StretchDraft? _preview;
+
+    // What changed in the recorded data while the review was open.
+    private string? _changeIntro;
+    private IReadOnlyList<StretchLine>? _changeLines;
+
+    private bool _generating;
+    private bool _saving;
+    private string? _error;
+    private string? _saveMessage;
+    private string? _saveError;
+    private string? _saveUncertain;
+
+    // A save whose outcome is unknown (no usable response). Retrying the same content
+    // reuses its operation id, so an applied save is returned instead of written twice.
+    private sealed record PendingSave(Guid OperationId, int? ExpectedVersion, string Fingerprint, StretchAnswerSnapshot Answers);
+    private PendingSave? _pendingSave;
+
+    private string? _signal;
+
+    private ElementReference _heading;
+    private ElementReference _questionLegend;
+    private ElementReference _draftHeading;
+    private ElementReference _savedHeading;
+
+    // Where to move focus after the next render (the element may not exist before it).
+    private enum Focus { None, Heading, Question, Draft, Saved }
+    private Focus _focusNext = Focus.Heading;
+
+    private bool Busy => _generating || _saving;
+
+    private bool InConflict => _saved is not null && _saved.Version != _openedVersion;
+
+    private StretchEvidenceDto? ShownEvidence => _current ?? _saved?.Evidence;
+
+    private string Title => ShownEvidence is { } e
+        ? $"{StretchDraftBuilder.MomentLabel(e, e.From)} → {StretchDraftBuilder.MomentLabel(e, e.To)}"
+        : "Stretch";
+
+    // The preview is exactly the saved version (same evidence, same answers).
+    private bool PreviewIsSaved =>
+        _preview is { } p && _saved is { } s && !InConflict
+        && p.Fingerprint == s.Evidence.Fingerprint && p.Answers == s.Answers.ToSnapshot();
+
+    private string SaveState
+    {
+        get
+        {
+            var answers = _answers.Snapshot();
+            if (_saved is { } s && !InConflict && answers == s.Answers.ToSnapshot() && (_preview is null || PreviewIsSaved))
+                return "saved";
+            if (_saved is null && _preview is null && answers == new StretchAnswers().Snapshot())
+                return "none";
+            return "unsaved";
+        }
+    }
+
+    private string? SaveBlockedReason
+    {
+        get
+        {
+            if (_preview is not { } p) return "Preview the draft first.";
+            if (_current is null) return "This stretch can no longer be compared, so it cannot be saved again.";
+            if (InConflict) return "Choose how to continue with the newer saved version above first.";
+            if (p.Fingerprint != _current.Fingerprint) return "The recorded data changed since this preview. Preview again first.";
+            if (p.Answers != _answers.Snapshot()) return "Your answers changed since this preview. Preview again to save them.";
+            if (PreviewIsSaved) return "This preview is the saved version - nothing new to save.";
+            return null;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _signal = Signal();
+        try
+        {
+            var pair = await StretchReviews.GetPairAsync(GameId, FirstId, SecondId);
+            if (pair is null)
+            {
+                _loadError = "This stretch cannot be opened: one of its checkpoints no longer exists and no draft was saved for it. " +
+                             "Select two checkpoints on the timeline.";
+                return;
+            }
+
+            _saved = pair.Saved;
+            _openedVersion = pair.Saved?.Version;
+            _current = pair.Current;
+            _missing = pair.MissingCheckpointIds;
+            if (pair.Saved is { } saved)
+            {
+                _answers.Load(saved.Answers);
+                _focusNext = Focus.Saved;
+            }
+        }
+        catch (Exception ex)
+        {
+            _loadError = $"Could not load this stretch review: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    // The page re-read the comparison or the observations: re-read this review's
+    // evidence too, and say what changed.
+    protected override async Task OnParametersSetAsync()
+    {
+        var signal = Signal();
+        if (_loading || signal == _signal) return;
+        _signal = signal;
+        if (Busy || _loadError is not null) return; // the running action reads fresh data itself
+        await ReloadAsync();
+    }
+
+    private string Signal()
+    {
+        var cmp = Comparison is { } c
+            ? $"{c.From.Id}:{c.From.Revision}:{c.From.Verification.Status}|{c.To.Id}:{c.To.Revision}:{c.To.Verification.Status}|{c.FromMyTeamMargin}|{c.ToMyTeamMargin}"
+            : "none";
+        return cmp + "#" + string.Join(",", Observations.Select(o => o.Id));
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var target = _focusNext;
+        _focusNext = Focus.None;
+        ElementReference? element = target switch
+        {
+            Focus.Heading => _heading,
+            Focus.Question when _current is not null => _questionLegend,
+            Focus.Draft when _preview is not null => _draftHeading,
+            Focus.Saved when _saved is not null => _savedHeading,
+            _ => null
+        };
+        if (element is { } e)
+        {
+            try { await e.FocusAsync(preventScroll: false); }
+            catch (Exception) { /* not rendered */ }
+        }
+    }
+
+    // Reads the pair again and applies it. Returns false (after saying what changed) when
+    // the evidence differs from what the coach was looking at.
+    private async Task<bool> ReloadAsync()
+    {
+        StretchReviewPairDto? pair;
+        try
+        {
+            pair = await StretchReviews.GetPairAsync(GameId, FirstId, SecondId);
+        }
+        catch (Exception ex)
+        {
+            _error = $"Could not read the current data: {ex.Message}";
+            return false;
+        }
+
+        if (pair is null)
+        {
+            _current = null;
+            _preview = null;
+            _error = "One of this stretch's checkpoints no longer exists, and nothing is saved for it. Select two checkpoints on the timeline.";
+            return false;
+        }
+
+        if (pair.Saved is { } saved)
+            _saved = saved;
+        return ApplyCurrent(pair.Current, pair.MissingCheckpointIds, "The recorded data for this stretch changed while you were working");
+    }
+
+    // Moves to the given current evidence. A difference from the evidence the coach was
+    // looking at is listed; a preview built on other evidence is withdrawn. Answers stay.
+    private bool ApplyCurrent(StretchEvidenceDto? now, List<Guid>? missing, string intro)
+    {
+        var before = _current;
+        _current = now;
+        _missing = missing ?? new();
+
+        if (now is null)
+        {
+            var hadPreview = _preview is not null;
+            _preview = null;
+            _changeIntro = null;
+            _changeLines = null;
+            if (_saved is null)
+                _error = "One of this stretch's checkpoints no longer exists, and nothing is saved for it." +
+                         (hadPreview ? " The preview was removed." : "");
+            return before is null;
+        }
+
+        if (before is not null && before.Fingerprint != now.Fingerprint)
+        {
+            _changeIntro = intro + (_preview is not null && _preview.Fingerprint != now.Fingerprint ? " (the preview built from the earlier data was removed)" : "") + ":";
+            _changeLines = StretchEvidenceChanges.Describe(before, now);
+        }
+        if (_preview is not null && _preview.Fingerprint != now.Fingerprint)
+            _preview = null;
+
+        return before is not null && before.Fingerprint == now.Fingerprint;
+    }
+
+    private void Edited()
+    {
+        _answers.Skipped = false;
+        _error = null;
+        _saveMessage = null;
+    }
+
+    private void SetChoice(string id, bool on)
+    {
+        if (on) _answers.Choices.Add(id); else _answers.Choices.Remove(id);
+        Edited();
+    }
+
+    private void SetFollowUp(string? optionId)
+    {
+        _answers.SlowBackWhen = optionId;
+        Edited();
+    }
+
+    private void SetOther(bool on)
+    {
+        _answers.OtherChecked = on;
+        Edited();
+    }
+
+    private void SetOtherText(string? text)
+    {
+        _answers.OtherText = text;
+        Edited();
+    }
+
+    private void SetNotSure(bool on)
+    {
+        _answers.NotSure = on;
+        Edited();
+    }
+
+    // Skipping is an answer too: the draft says the question was not answered.
+    private async Task SkipAsync()
+    {
+        _answers.Clear();
+        _answers.Skipped = true;
+        _saveMessage = null;
+        await GenerateAsync();
+    }
+
+    // Re-reads the pair first, so the preview is built from the evidence the API derives
+    // now. If it differs from what the coach was looking at, nothing is built: the change
+    // is shown and the coach previews again once they have seen it.
+    private async Task GenerateAsync()
+    {
+        if (Busy) return;
+
+        _generating = true;
+        _error = null;
+        _saveMessage = null;
+        var answers = _answers.Snapshot();
+        try
+        {
+            var unchanged = await ReloadAsync();
+            if (_current is null || !unchanged)
+            {
+                _focusNext = Focus.Heading;
+                await RefreshPageAsync();
+                return;
+            }
+
+            _changeIntro = null;
+            _changeLines = null;
+            _preview = StretchDraftBuilder.Build(_current, answers);
+            _focusNext = Focus.Draft;
+        }
+        finally
+        {
+            _generating = false;
+        }
+    }
+
+    // Saves the previewed draft: its evidence fingerprint, the answers it shows, and the
+    // saved version the coach's work is based on. The API writes nothing if any of them
+    // is out of date.
+    private async Task SaveAsync()
+    {
+        if (Busy || SaveBlockedReason is not null || _preview is not { } preview) return;
+
+        var expected = _openedVersion;
+        var save = _pendingSave is { } p && p.ExpectedVersion == expected && p.Fingerprint == preview.Fingerprint && p.Answers == preview.Answers
+            ? p
+            : new PendingSave(Guid.NewGuid(), expected, preview.Fingerprint, preview.Answers);
+
+        _saving = true;
+        _saveMessage = null;
+        _saveError = null;
+        _saveUncertain = null;
+        _error = null;
+        try
+        {
+            var outcome = await StretchReviews.SaveAsync(GameId, FirstId, SecondId, new StretchReviewSaveRequestDto
+            {
+                OperationId = save.OperationId,
+                ExpectedVersion = save.ExpectedVersion,
+                ReviewedEvidenceFingerprint = save.Fingerprint,
+                Answers = StretchAnswersDto.From(save.Answers)
+            });
+            _pendingSave = null;
+
+            switch (outcome.Kind)
+            {
+                case StretchSaveOutcomeKind.Saved:
+                    _saved = outcome.Draft!;
+                    _openedVersion = _saved.Version;
+                    _changeIntro = null;
+                    _changeLines = null;
+                    _saveMessage = $"Saved as version {_saved.Version} at {Utc(_saved.SavedUtc)}. Anyone opening this stretch now sees this draft.";
+                    _focusNext = Focus.Saved;
+                    await OnSaved.InvokeAsync();
+                    break;
+
+                case StretchSaveOutcomeKind.DraftConflict:
+                    // Their version becomes the saved draft shown; ours stays in the form.
+                    _saved = outcome.Draft;
+                    if (_saved is null)
+                        _saveError = outcome.Message;
+                    _focusNext = Focus.Heading;
+                    await OnSaved.InvokeAsync();
+                    break;
+
+                case StretchSaveOutcomeKind.EvidenceChanged:
+                    if (outcome.Draft is { } latest) _saved = latest;
+                    ApplyCurrent(outcome.Current, null, "Nothing was saved: the recorded data changed after your preview");
+                    _changeLines ??= new List<StretchLine> { new("other", "The recorded data for this stretch changed.") };
+                    _changeIntro ??= "Nothing was saved: the recorded data changed after your preview:";
+                    _focusNext = Focus.Heading;
+                    await RefreshPageAsync();
+                    break;
+
+                case StretchSaveOutcomeKind.CheckpointMissing:
+                    if (outcome.Draft is { } kept) _saved = kept;
+                    ApplyCurrent(null, outcome.MissingCheckpointIds?.ToList(), "");
+                    _saveError = "Nothing was saved: " + MissingText();
+                    _focusNext = Focus.Heading;
+                    await RefreshPageAsync();
+                    break;
+
+                default:
+                    _saveError = $"Nothing was saved: {outcome.Message}";
+                    break;
+            }
+        }
+        catch (ApiValidationException ex)
+        {
+            _pendingSave = null;
+            _saveError = "Nothing was saved: " + string.Join(" ", ex.Errors.SelectMany(e => e.Value).Distinct());
+        }
+        catch (Exception ex)
+        {
+            // No usable response: it may have been saved. Keep the id for a safe retry.
+            _pendingSave = save;
+            _saveUncertain = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void KeepMineAfterConflict()
+    {
+        _openedVersion = _saved?.Version;
+        _saveMessage = null;
+        _saveError = null;
+    }
+
+    private void LoadTheirsAfterConflict()
+    {
+        if (_saved is not { } theirs) return;
+        _openedVersion = theirs.Version;
+        _answers.Load(theirs.Answers);
+        _preview = null;
+        _saveMessage = null;
+        _saveError = null;
+        _focusNext = Focus.Saved;
+    }
+
+    private async Task RefreshPageAsync()
+    {
+        if (RefreshPage is null) return;
+        try
+        {
+            await RefreshPage();
+            _signal = Signal();
+        }
+        catch (Exception) { /* the page shows its own errors */ }
+    }
+
+    /// <summary>Moves focus (and the view) to this review.</summary>
+    public async Task FocusAsync()
+    {
+        try { await _heading.FocusAsync(preventScroll: false); }
+        catch (Exception) { /* not rendered */ }
+    }
+
+    private Task ReviseAsync()
+    {
+        _focusNext = Focus.Question;
+        return Task.CompletedTask;
+    }
+
+    private void DiscardPreview() => _preview = null;
+
+    // Names the missing checkpoints from the saved evidence (the only record of them left).
+    private string MissingText()
+    {
+        var e = _saved?.Evidence;
+        var names = _missing
+            .Select(id => e is null ? null : e.From.Id == id ? e.From : e.To.Id == id ? e.To : null)
+            .Select(c => c is null ? "A checkpoint of this stretch" : StretchDraftBuilder.MomentLabel(e!, c))
+            .Distinct()
+            .ToList();
+        if (names.Count == 0) names.Add("A checkpoint of this stretch");
+        return $"{string.Join(" and ", names)} no longer exist{(names.Count == 1 ? "s" : "")} (deleted from the game record).";
+    }
+
+    private static string Utc(DateTime utc) => $"{utc:yyyy-MM-dd HH:mm} UTC";
+
+    private static RenderFragment VerificationBadge(string status) => status switch
+    {
+        CheckpointVerificationDto.Verified => @<span class="badge text-bg-success">Verified</span>,
+        CheckpointVerificationDto.ChangedSinceVerified => @<span class="badge text-bg-warning">Corrected since verified</span>,
+        _ => @<span class="badge text-bg-secondary">Not verified</span>
+    };
+
+    // The draft text: shared by the preview and the saved draft, so both read the same.
+    private RenderFragment DraftBody(StretchDraft d, string answersHeading) => __builder =>
+    {
+        <h5 class="h6 mt-2 mb-1">What the record shows</h5>
+        <ul class="mb-2" data-section="recorded">
+            @foreach (var line in d.Recorded)
+            {
+                <li data-line="@line.Key">@line.Text</li>
+            }
+        </ul>
+
+        <h5 class="h6 mb-1">@answersHeading</h5>
+        <ul class="mb-2" data-section="answers">
+            @foreach (var line in d.AnswerLines)
+            {
+                <li data-line="@line.Key">@line.Text</li>
+            }
+        </ul>
+
+        <h5 class="h6 mb-1">Staff observations &middot; not linked to this stretch</h5>
+        <div class="small text-muted mb-1">
+            Recorded for this game and not linked to this stretch. Shown as written, each with its writer - they may differ
+            from each other and from these answers, and nothing is merged.
+        </div>
+        @if (d.Observations.Count == 0)
+        {
+            <div class="small mb-2" data-section="observations" data-empty="true">No staff observations recorded for this game.</div>
+        }
+        else
+        {
+            <ul class="list-unstyled mb-2" data-section="observations">
+                @foreach (var o in d.Observations)
+                {
+                    <li class="border-start border-3 ps-2 mb-2" data-observation-id="@o.Id">
+                        <strong data-field="author">@o.AuthorName</strong>
+                        @if (!o.AuthorVerified)
+                        {
+                            <span class="badge text-bg-light border ms-1" title="Name entered by the writer; not a verified identity">name not verified</span>
+                        }
+                        <span class="text-muted small ms-1">@o.CreatedUtc.ToString("yyyy-MM-dd HH:mm") UTC &middot; not linked to this stretch</span>
+                        <div style="white-space: pre-wrap" data-field="text">@o.Text</div>
+                    </li>
+                }
+            </ul>
+        }
+
+        <h5 class="h6 mb-1">Still open</h5>
+        <ul class="mb-2" data-section="open">
+            @foreach (var line in d.Open)
+            {
+                <li data-line="@line.Key">@line.Text</li>
+            }
+        </ul>
+    };
+}

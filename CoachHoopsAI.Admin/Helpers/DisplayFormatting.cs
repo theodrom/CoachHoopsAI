@@ -67,6 +67,11 @@ namespace CoachHoopsAI.Admin.Helpers
         public static string Moment(int period, int clockSeconds, Models.GameFormatDto format) =>
             $"{PeriodLabel(period, format)} {FormatClock(clockSeconds)}";
 
+        // "End of Q4" / "End of OT1" for a 0:00 moment (the end of that period, which is all
+        // it establishes - never the end of the game), otherwise "Q3 4:00".
+        public static string MomentLabel(int period, int clockSeconds, Models.GameFormatDto format) =>
+            clockSeconds == 0 ? $"End of {PeriodLabel(period, format)}" : Moment(period, clockSeconds, format);
+
         // My team's margin in words: "Up 3", "Down 10", "Tied".
         public static string MarginText(int margin) =>
             margin == 0 ? "Tied" : margin > 0 ? $"Up {margin}" : $"Down {-margin}";

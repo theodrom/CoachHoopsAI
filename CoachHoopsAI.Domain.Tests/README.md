@@ -56,6 +56,17 @@ Unit tests for `CoachHoopsAI.Domain` - the rules engine and the `GameFormat`/`Ga
   revision; a correction after verification is `ChangedSinceVerified` and keeps the
   old record; re-verifying covers the new revision; a period-end checkpoint is not
   verified by being captured; the summary counts.
+- Stretch reviews (guided stretch review save/resume, `StretchReviewTests`): the
+  pair is the same in either order and rejects the same checkpoint twice and empty
+  ids; answer validation (unknown or duplicate choices, a follow-up without its
+  choice or with an unknown id, Other's length, a skipped question with other
+  answers) and normalization; evidence from the acceptance comparison, withheld
+  points and margin change when a score decreased, observations oldest first with
+  authors as written; the fingerprint is equal for equal data in either selection
+  order, changes when anything the review shows changes (revision, verification,
+  scores, team names, an observation), and does not run fields together; a draft
+  recognizes the same save after normalization; `ForPair` gives the same evidence as
+  the comparison plus the observations, in either order.
 
 ## Testing boundary
 

@@ -23,7 +23,7 @@ Introduced in **V2.1**.
 
 ### DbContext
 
-- `CoachHoopsAIDbContext` � exposes `Analyses` (`DbSet<AnalysisRecordEntity>`), with indexes on `CreatedUtc`, `TeamName`, `GameDate`, and `GameSessions` (`DbSet<GameSessionEntity>`, M4A), with indexes on `GameDate` and `CreatedUtc`, and `GameCheckpoints` (`DbSet<GameCheckpointEntity>`, M4B), with a **unique** index on `(GameSessionId, Period, ClockRemainingSeconds)`, and `GameObservations` (`DbSet<GameObservationEntity>`, staff review), indexed on `(GameSessionId, CreatedUtc)`
+- `CoachHoopsAIDbContext` � exposes `Analyses` (`DbSet<AnalysisRecordEntity>`), with indexes on `CreatedUtc`, `TeamName`, `GameDate`, and `GameSessions` (`DbSet<GameSessionEntity>`, M4A), with indexes on `GameDate` and `CreatedUtc`, and `GameCheckpoints` (`DbSet<GameCheckpointEntity>`, M4B), with a **unique** index on `(GameSessionId, Period, ClockRemainingSeconds)`, and `GameObservations` (`DbSet<GameObservationEntity>`, staff review), indexed on `(GameSessionId, CreatedUtc)`, and `StretchReviewDrafts` (`DbSet<StretchReviewDraftEntity>`, guided stretch review), with a **unique** index on `(GameSessionId, FirstCheckpointId, SecondCheckpointId)`
 
 ### Entities
 
@@ -35,6 +35,8 @@ Introduced in **V2.1**.
 
 - `GameObservationEntity` *(staff review)* - one row per observation in `GameObservations` (FK to `GameSessions`, cascade delete): `OperationId` (client-generated per submission; unique per game), `AuthorName` (max 80, self-declared), `Text` (max 4000), `CreatedUtc` (read back as UTC). Insert-only.
 
+- `StretchReviewDraftEntity` *(guided stretch review)* - one row per saved draft in `StretchReviewDrafts` (FK to `GameSessions` only, cascade delete; deliberately **no FK to the checkpoints**, so a draft stays readable if one disappears): the normalized pair (`FirstCheckpointId`/`SecondCheckpointId`), `Version`, `AnswersJson` and `EvidenceJson` (System.Text.Json, enums **by name**), `EvidenceFingerprint` (64 hex chars), `LastOperationId`, `CreatedUtc`/`SavedUtc` (read back as UTC).
+
 ### Repositories
 
 - `AnalysisRepository` � `SaveAsync`, `GetByIdAsync`, `SearchAsync` with paging and optional filters (team, level, tag, date range). `season`/`location` are **not** search filters, but are returned (along with `aiModel`) on every `GetByIdAsync`/`SearchAsync` result.
@@ -43,7 +45,9 @@ Introduced in **V2.1**.
 
 - `GameCheckpointRepository` *(M4B)* - `ListAsync` (game order), `GetAsync`, `GetAtAsync`, `AddAsync`, and `UpdateAsync`. Each write runs in one transaction that first claims the session row with `UPDATE ... SET FormatLocked = 1 WHERE Id =  AND <format = the validated format>`. No match means `FormatChanged` (nothing written), so a checkpoint never commits under a format it was not validated against. A unique-index violation (SQL Server 2601/2627, SQLite 2067/1555) becomes `MomentOccupied`. *(Staff review)* `UpdateAsync` writes only when the stored `Revision` is the one the correction was made from (`RevisionChanged` otherwise, also via the concurrency token). `VerifyAsync` is one conditional `UPDATE ... WHERE Revision = @checked` (`RevisionChanged` when it no longer matches); it does not claim the session row.
 
-- `GameObservationRepository` *(staff review)* - `ListAsync` (oldest first), `GetByOperationAsync`, and `AddAsync`, which returns `OperationExists` when the unique `(GameSessionId, OperationId)` index rejects the insert (so concurrent retries store one row). No update or delete.
+- `GameObservationRepository` *(staff review)* - `ListAsync` (oldest first), `GetByOperationAsync`, and `AddAsync`, which returns `OperationExists` when the unique `(GameSessionId, OperationId)` index rejects the insert (so concurrent retries store one row). No update or delete. *(Guided stretch review)* `AddAsync` runs in one transaction that first claims the game's session row (a no-op conditional `UPDATE`), so an observation cannot commit while a stretch review draft write is re-checking its evidence.
+
+- `StretchReviewRepository` *(guided stretch review)* - `GetAsync` (by game and pair), `ListAsync` (most recently saved first), `CreateAsync` (returns `PairExists` when the unique pair index rejects the insert), and `UpdateAsync(draft, expectedVersion)`, one conditional `UPDATE ... WHERE Version = @expected` (`ExecuteUpdateAsync`) that returns `VersionChanged` when another save committed first. No delete. Both writes run in one transaction that first claims the game's session row and then both checkpoint rows of the pair (no-op conditional `UPDATE`s, held until commit), re-derives the evidence from the stored data (`StretchEvidence.ForPair`, reading through the sibling repositories on the same context), and writes only if its fingerprint is still the draft's: otherwise `EvidenceChanged`, `CheckpointMissing` (fewer than two checkpoint rows) or `GameNotFound`, with nothing written. An evidence change therefore commits either before the write (and is seen) or after it. The SQL Server negative controls showed the version predicate, the re-check, and both claims are required; claim the session row before the checkpoint rows (a checkpoint correction's order), or a correction and a draft insert deadlock.
 
 ### Migrations
 
@@ -52,6 +56,7 @@ Introduced in **V2.1**.
 - `20261120171329_AddGameSessions` - creates the `GameSessions` table and its indexes; `Analyses` is untouched
 - `20261120191818_AddGameCheckpoints` - creates `GameCheckpoints` with its unique moment index, and adds `GameSessions.PeriodEndCaptureEnabled` (default `1` for existing games, hand-edited from the generated `false`) and `GameSessions.FormatLocked` (default `0`)
 - `20261202190816_AddStaffReview` - adds `GameCheckpoints.Revision` (default `1` for existing checkpoints, hand-edited from the generated `0`), `VerifiedRevision`, and `VerifiedUtc` (nullable, so existing checkpoints read as not verified), and creates `GameObservations` (with a unique index on `GameSessionId, OperationId`)
+- `20261202210211_AddStretchReviewDrafts` - creates `StretchReviewDrafts` with its unique pair index and the cascade FK to `GameSessions`; no existing table changes
 
 To add a migration:
 

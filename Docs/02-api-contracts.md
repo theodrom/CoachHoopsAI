@@ -329,6 +329,10 @@ minutes). See `Docs/ADR-0007-game-review.md`.
   `scoreDecreasedSincePrevious`. End of a period and start of the next are separate
   entries with the same `elapsedGameSeconds`.
 - `canCompare` - `true` once the game has two checkpoints.
+- The response does **not** say whether the game is complete. The stored data
+  cannot establish it (no game status, no tie or overtime rule in `GameFormat`), so
+  the latest timeline entry is only the latest recorded score. A 0:00 checkpoint
+  establishes the end of its period ("End of Q4", "End of OT1"), nothing more.
 - `verification` *(staff review)* - `{ total, verified, notVerified,
   changedSinceVerified, needsVerification, allVerified }` across the game's
   checkpoints (`allVerified` is `false` for a game without checkpoints). Each
@@ -411,6 +415,92 @@ stored). A game stores at most one observation per `operationId` (unique index):
 
 Concurrent attempts with one `operationId` store one row; each gets that
 observation.
+
+## Stretch reviews (saved guided stretch reviews)
+
+Saved drafts of the guided stretch review (ADR-0009), for handing a review to the
+next coach. See `Docs/ADR-0010-stretch-review-save-resume.md`. A game has at most
+**one shared draft per pair of checkpoints**; `first`/`second` may name the pair in
+either order and address the same draft. This is a **local handoff prototype**:
+drafts have no author and no approval status, and any explicit save replaces the
+previous version (no history is kept). Reading a pair writes nothing.
+
+| Method | Route | Result |
+|---|---|---|
+| `GET` | `/api/game-sessions/{sessionId}/stretch-reviews` | `200` with the game's saved drafts, most recently saved first (`StretchReviewListItemResponse`: `draft`, `evidenceStatus`); `404` for an unknown game |
+| `GET` | `/api/game-sessions/{sessionId}/stretch-reviews/pair?first=&second=` | `200` with `StretchReviewPairResponse`; `400` for a missing/empty id or the same checkpoint twice; `404` for an unknown game, or when a checkpoint of the pair does not exist **and** no draft is saved for it |
+| `PUT` | `/api/game-sessions/{sessionId}/stretch-reviews/pair?first=&second=` | `201` with the first version; `200` with a new version, or with the stored version for a retry of an applied save; `409` (nothing written, see below); `400` for invalid input; `404` for an unknown game |
+
+### Evidence (`StretchEvidenceResponse`)
+
+What a review is based on, **always derived by the API** from the stored game, the
+two checkpoints (through `GameReviewCalculator.Compare`) and the game's observations;
+never accepted from the client. Fields: `fingerprint`; `game` (team names, `myTeam`,
+`myTeamName`, `opponentTeamName`, the three format numbers); `from`/`to` in game
+order, whichever order the pair was given in (`id`, `revision`, `verificationStatus`,
+`currentPeriod`, `clockRemainingSeconds`, `homeScore`, `awayScore`);
+`fromElapsedGameSeconds`, `toElapsedGameSeconds`, `elapsedGameSeconds`;
+`scoresConsistent`, `decreasedScoreSides`; `homePoints`/`awayPoints`/
+`myTeamPoints`/`opponentPoints` (`null` when scores decreased);
+`fromMyTeamMargin`, `toMyTeamMargin`, `myTeamMarginChange` (`null` likewise); and
+`observations` (every staff observation of the game, oldest first: `id`,
+`authorName`, `authorVerified` - always `false`, `text`, `createdUtc`). Observations
+are recorded for the game and are **not linked to the stretch**.
+
+Interval box-score counts are not part of the evidence (the stretch review does not
+show them); a box-score correction still changes the evidence, because it raises the
+checkpoint's `revision`. `fingerprint` is a SHA-256 hex string over a canonical text
+of all of the above: equal evidence always has the same fingerprint. Clients treat it
+as opaque.
+
+### GET .../pair (`StretchReviewPairResponse`)
+
+`firstCheckpointId`/`secondCheckpointId` (the pair in storage order), `saved` (the
+draft, or `null`), `savedEvidenceStatus` (`Current`, `Changed`, `CheckpointMissing`;
+`null` without a draft), `current` (the evidence the data gives now; `null` when a
+checkpoint is missing) and `missingCheckpointIds`. A saved draft is returned with its
+**saved** evidence even when a checkpoint has since been removed, so it stays
+readable.
+
+A draft (`StretchReviewDraftResponse`): `id`, `gameSessionId`, the pair, `version`
+(1, 2, ...), `answers`, `evidence` (as saved), `createdUtc`, `savedUtc`.
+
+### PUT .../pair (`StretchReviewSaveRequest`)
+
+| Field | Rule |
+|---|---|
+| `operationId` | Required, non-empty GUID. New for each save the coach makes; repeated unchanged only to retry that save |
+| `expectedVersion` | The saved version the coach opened; omit when no draft was saved. `>= 1` when present |
+| `reviewedEvidenceFingerprint` | Required: the `fingerprint` of the evidence the coach's preview was built from |
+| `answers` | Required. `choices`: ids from `slow-back`, `hard-shots`, `turnovers`, `second-chances`, `defense-held`, `good-shots`, no duplicates. `slowBackWhen`: `after-turnovers`, `after-shots`, `both`, `not-sure`, only with `slow-back`. `other`: `null` when not ticked, at most 300 characters. `notSure`, `skipped`: a skipped question has no other answer |
+
+The API checks, in this order, and writes nothing unless all pass:
+
+| Situation | Response |
+|---|---|
+| The stored version was written by this `operationId`, with the same answers and fingerprint (a retry) | `200`, the stored version |
+| ... with different content | `409`, `reason: "OperationIdReused"`, `currentDraft` |
+| A draft is stored and its version is not `expectedVersion` (or `expectedVersion` was omitted) | `409`, `reason: "DraftConflict"`, `currentDraft` |
+| A checkpoint of the pair no longer exists | `409`, `reason: "CheckpointMissing"`, `missingCheckpointIds` |
+| The data now gives evidence with a different fingerprint | `409`, `reason: "EvidenceChanged"`, `currentEvidence` |
+| Otherwise | `201` (version 1) or `200` (version + 1); the draft is saved with the evidence derived now |
+
+The version and evidence checks are made again inside the write itself, which holds
+the game's session row and both checkpoint rows while it re-derives the evidence. A
+change to the evidence (a correction, verification, new observation, team rename or
+deleted checkpoint) therefore either commits before the write - and the save gets
+`EvidenceChanged`/`CheckpointMissing`, nothing written - or waits until the save has
+committed, after which `GET .../pair` reports the saved draft's evidence as `Changed`
+(or `CheckpointMissing`). A save is never stored against evidence that had already
+changed when it committed.
+
+Every `409` is ProblemDetails with the extensions `reason`, `currentDraft`,
+`currentEvidence` and `missingCheckpointIds` (whichever apply; the others are `null`
+or empty). An update is one conditional `UPDATE ... WHERE Version = @expected`, so of
+two saves naming the same version exactly one is written; the other gets
+`DraftConflict`, or `200` if it was a retry of the winning save. Only the latest
+operation id per draft is kept: a retry of a save that was applied and then replaced
+by someone else gets `DraftConflict`, never an overwrite.
 
 ## Error Handling
 

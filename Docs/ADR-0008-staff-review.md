@@ -189,4 +189,6 @@ its authenticated author. Edits could then be allowed to the author only.
 ### Later work (not in this slice)
 
 AI summaries, guided questionnaires, approval of coaching priorities, practice
-planning, and pre-game follow-up.
+planning, and pre-game follow-up. (A first guided review of one stretch, with
+predefined questions and a deterministic draft, followed in ADR-0009; saving and
+resuming that draft in ADR-0010.)

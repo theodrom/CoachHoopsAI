@@ -79,6 +79,16 @@ FluentValidation validators.
   the observation length limits on trimmed values; the review's verification
   summary, each checkpoint's `revision`/`verification`, and a comparison's endpoint
   statuses.
+- Stretch reviews (`StretchReviewsControllerTests`): the pair `200` with the saved
+  draft, current evidence and status (no status without a draft; a missing
+  checkpoint keeps the saved draft and names the missing id), `404`, `400` for
+  missing or equal ids; the list with statuses or `404`; save `201`, `200` for an
+  update or a retry, `409` with `reason` and `currentDraft` (`DraftConflict`,
+  `OperationIdReused`), `currentEvidence` (`EvidenceChanged`) or
+  `missingCheckpointIds` (`CheckpointMissing`), `404`, `400` without calling the
+  service; the save validator (operation id, fingerprint, answers and their
+  Domain problems, a positive expected version); the evidence mapping (My team
+  figures, observations `authorVerified: false`, game order).
 
 ## Testing boundary
 

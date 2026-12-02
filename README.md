@@ -20,6 +20,8 @@ The current version (**V3.1.0**) includes:
 - **game sessions (M4A)**: create a game at tip-off with just the two teams, My team, the date, and the format, then reopen it later to add venue, competition, season, or officials under the same game ID (`/api/game-sessions`, Admin **Games** page)
 - **game checkpoints (M4B)**: capture the score at any moment, or confirm each period end with one click. Fill gaps after the game and correct entries. The game format locks once checkpoints exist (`/api/game-sessions/{id}/checkpoints`, Admin **Checkpoints** page)
 - **game review (M4C)**: a read-only score timeline per game, plus a comparison of any two checkpoints showing elapsed game time, points per side, My team's margin change, and interval box-score counts. Inconsistent entries are flagged for review instead of producing wrong numbers (`/api/game-sessions/{id}/review`, Admin **Game review** page)
+- **staff review**: verify each checkpoint's recorded data (a correction puts it back to "needs checking"), open corrections from the review, and keep coaches' differing observations side by side
+- **guided stretch review**: answer "What stood out in this stretch?" for two compared checkpoints, preview a deterministic draft, and save it as one shared draft per pair that the next coach can find and resume on Game review (`/api/game-sessions/{id}/stretch-reviews`)
 
 ---
 
@@ -129,7 +131,21 @@ A read-only review of a game's checkpoints. Nothing is stored and no analysis is
 - **Interval box score**: a count appears only when both checkpoints recorded it for the same side. Missing counts stay unknown, and decreasing counts are flagged. FG%, 3P%, and FT% come from the interval's own makes and attempts; with no attempts there is no percentage.
 - The calculations live in the Domain and are served by `/api/game-sessions/{id}/review`, so every frontend shows the same numbers.
 
-The Admin **Game review** page is reachable from the Games list, the game page, and the Checkpoints page. See [Docs/ADR-0007-game-review.md](Docs/ADR-0007-game-review.md).
+The Admin **Game review** page is reachable from the Games list, the game page, and the Checkpoints page. It is laid out for a coach and works on a phone: first the matchup with the latest recorded score and its moment (e.g. "End of Q4"; the app does not record when a game is complete, so it never claims a final score) and how much of the record staff have verified; then the timeline, with unobserved stretches shown explicitly, and the comparison of two checkpoints; then the staff observations. See [Docs/ADR-0007-game-review.md](Docs/ADR-0007-game-review.md).
+
+### Staff Review (first slice, after M4C)
+
+Staff check the data an assistant entered, on the Game review page:
+
+- Each checkpoint shows whether staff have **verified** its recorded data. Verification names the exact version that was checked, so a later correction puts the checkpoint back to "needs checking". An old verification never looks current.
+- **Verify** and **Correct** sit on each timeline row; Correct opens the existing correction form and returns to the review. Viewing and comparing work while verification is pending.
+- **Staff observations**: coaches add their own view of the game. Observations are append-only, so differing views stay side by side.
+- A correction is made to the version the coach opened. If someone else corrected the checkpoint in the meantime, nothing is overwritten: the coach's edit is merged field by field with the recorded version (edits to different fields both survive; a field both coaches changed differently needs an explicit choice), and the merged draft is shown for review before it is saved.
+- Adding an observation is safe to retry after a lost response; a retry never stores a duplicate.
+- **Review this stretch** (guided post-game review): from a comparison, the coach answers "What stood out in this stretch?" (predefined choices, an optional follow-up, Other, I'm not sure, or skip) and gets a deterministic draft on the page that combines the recorded comparison, their answers, and the staff observations (shown as not linked to this stretch). Opening, answering, and previewing change nothing; **Save draft** keeps one shared draft per game and pair (either selection order), listed under **Saved stretch reviews** so the next coach can resume it. A saved draft keeps the evidence it was based on (checkpoint revisions and verification, the comparison values, the observations). If the data has changed since, the page shows what changed and the coach refreshes explicitly, with their answers kept. A save never overwrites someone else's newer save, never saves over changed data, and is safe to retry. Drafts have no verified author or approval status. See [Docs/ADR-0009-guided-stretch-review.md](Docs/ADR-0009-guided-stretch-review.md) and [Docs/ADR-0010-stretch-review-save-resume.md](Docs/ADR-0010-stretch-review-save-resume.md).
+- Staff Review is a **local prototype**. Verification covers checkpoint scores and stats only. There is no staff sign-in or team roles yet (planned separately): a verification records no person, and an observation's author name is self-declared and shown as "not verified".
+
+Routes: `PUT /api/game-sessions/{id}/checkpoints/{checkpointId}/verification`, `GET`/`POST /api/game-sessions/{id}/observations`, `GET /api/game-sessions/{id}/stretch-reviews`, `GET`/`PUT /api/game-sessions/{id}/stretch-reviews/pair?first=&second=`. See [Docs/ADR-0008-staff-review.md](Docs/ADR-0008-staff-review.md).
 
 ### Analysis History (V2.1)
 

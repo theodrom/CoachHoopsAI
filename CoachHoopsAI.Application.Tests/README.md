@@ -65,6 +65,25 @@ plus `GameDiagnosticsCalculator`.
   id is a second observation, an id reused for other content stores nothing, the
   same id in another game is separate, a concurrent attempt winning the index
   returns the winner, and an empty id is rejected.
+- `StretchReviewService` (guided stretch review save/resume, `StretchReviewServiceTests`):
+  the current evidence without a draft, in either order; same checkpoint, unknown
+  game, and a missing checkpoint without a draft; the first save is version 1 and
+  the reverse order opens and updates the same draft; a retry of an applied create
+  or update returns it and writes nothing (even though the update's expected
+  version is now old); a retry after someone else saved is a conflict and never
+  overwrites; a reused operation id with other content is refused; a stale version
+  (or a first save when one exists) is `DraftConflict` with the newer version; a
+  correction, verification, or new observation between preview and save is
+  `EvidenceChanged`; the refresh flow keeps the saved evidence until an explicit
+  save with the new evidence; a deleted checkpoint keeps the draft readable and
+  refuses saves; lost create/update races (`PairExists`/`VersionChanged`) become a
+  conflict, or `AlreadySaved` for a retry of the same save; list statuses; invalid
+  answers are rejected before anything is read. Changes that land after the
+  service's checks (applied in the fake's `BeforeWrite`, then caught by its evidence
+  guard): a correction (create and update), a verification or an observation is
+  `EvidenceChanged`, a deletion `CheckpointMissing`, a removed game
+  `SessionNotFound` - all writing nothing - and an evidence change together with
+  another save is reported as the `DraftConflict` first.
 
 ## Testing boundary
 
@@ -84,6 +103,7 @@ All in `TestDoubles/` - hand-written, no mocking framework:
 - `FakeGameSessionRepository` - in-memory dictionary honoring the real repository's contract: update never changes `Id`/`CreatedUtc`/`FormatLocked`, an unknown id returns `NotFound`, and a stale `FormatLocked` returns `Conflict`. A `BeforeUpdate` hook simulates a first checkpoint landing mid-update.
 - `FakeGameCheckpointRepository` *(M4B)* - in-memory checkpoints sharing the session fake's store. Each write checks the validated format against the session's current format (`FormatChanged`) and the moment against existing checkpoints (`MomentOccupied`), then locks the format. A `BeforeWrite` hook simulates a concurrent format edit or save. *(Staff review)* A correction commits only from the stored revision (`RevisionChanged` otherwise) and never writes the verification; `VerifyAsync` checks the revision, and a `BeforeVerify` hook simulates a correction landing mid-verify.
 - `FakeGameObservationRepository` *(staff review)* - in-memory, append-only list with the unique (game, operation id) check, and a `BeforeAdd` hook to simulate a concurrent attempt.
+- `FakeStretchReviewRepository` *(guided stretch review)* - in-memory drafts with the unique pair check (`PairExists`) and the expected-version check (`VersionChanged`), a `Writes` counter, a `BeforeWrite` hook to simulate a concurrent save or data change landing before a write, and an `EvidenceGuard` (the tests wire it to re-derive the evidence from the other fakes with `StretchEvidence.ForPair`, like the real write).
 
 ## Running
 

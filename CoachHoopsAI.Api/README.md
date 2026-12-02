@@ -91,6 +91,7 @@ populated from what was actually submitted/used for that analysis (`season`/
 | `PUT` | `/api/game-sessions/{sessionId}/checkpoints/{checkpointId}` | explicit correction (may move to a free moment); body includes the required `revision` the client opened. `200`, `400`, `404`, or `409` (`existingCheckpoint` for an occupied moment; `currentCheckpoint` when the checkpoint was corrected after `revision` - nothing is written) |
 
 - `GameCheckpointRequestValidator` (also used for corrections) reuses `GameTimingDtoValidator` and `CheckpointTeamStatsDtoValidator`, which applies the `TeamStatsDtoValidator` rules to nullable counts. It also checks that box-score points agree with the authoritative score. `CreateGameCheckpointRequestValidator` adds `source` (`Manual`/`PeriodEnd`), and `PeriodEnd` requires the clock at 0. `CorrectGameCheckpointRequestValidator` (staff review) adds the required `revision` (>= 1).
+- `StretchReviewSaveRequestValidator` requires a non-empty `operationId`, a `reviewedEvidenceFingerprint`, and `answers` (checked by the Domain's `StretchAnswers.Problems()`: known, unique choice ids; a follow-up only with its choice; Other up to 300 characters; a skipped question carries no other answer); `expectedVersion`, when given, is >= 1.
 - Whether the clock fits the game's own format is checked by `GameCheckpointService` and returned as `400` keyed `Timing`.
 - Conflicts with stored data return `409` `ProblemDetails`.
 
@@ -116,6 +117,16 @@ Inconsistent recorded data (a decreasing score or count) is a `200` with the aff
 | `PUT` | `/api/game-sessions/{sessionId}/checkpoints/{checkpointId}/verification` | body `{ "revision": n }`. `200` with the checkpoint (also when already verified); `409` with `currentCheckpoint` when it was corrected after revision `n` (nothing is verified); `400` for a missing/non-positive revision; `404` for an unknown game or checkpoint |
 | `GET` | `/api/game-sessions/{sessionId}/observations` | `200`, oldest first; `404` for an unknown game |
 | `POST` | `/api/game-sessions/{sessionId}/observations` | body `{ operationId, authorName, text }` (`operationId`: client-generated per submission, repeated only to retry it). `201` with the new observation; `200` with the original for a retry (same id and content); `409` with `existingObservation` for the same id with other content; `400` for invalid input; `404` for an unknown game. Append-only - no `PUT`/`DELETE` |
+
+### Stretch reviews *(guided stretch review, save and resume)*
+
+`StretchReviewsController`: saved drafts of the guided stretch review, one shared draft per game and checkpoint pair (`first`/`second` in either order). A local handoff prototype: drafts have no author and no approval status. The evidence a draft is saved with (`StretchEvidenceResponse`: game, both checkpoints with revision and verification status, the comparison values, and the game's observations, with a `fingerprint`) is always derived by the API, never accepted from the client. See `Docs/ADR-0010-stretch-review-save-resume.md` and `Docs/02-api-contracts.md` ("Stretch reviews").
+
+| Method | Route | Result |
+|--------|-------|--------|
+| `GET` | `/api/game-sessions/{sessionId}/stretch-reviews` | `200` with the saved drafts, most recently saved first, each with `evidenceStatus` (`Current`/`Changed`/`CheckpointMissing`); `404` for an unknown game |
+| `GET` | `/api/game-sessions/{sessionId}/stretch-reviews/pair?first=&second=` | `200` with `saved` (or `null`), `savedEvidenceStatus`, `current` evidence (or `null`) and `missingCheckpointIds`; `400` for missing ids or the same checkpoint twice; `404` for an unknown game, or a missing checkpoint with no saved draft |
+| `PUT` | `/api/game-sessions/{sessionId}/stretch-reviews/pair?first=&second=` | body `{ operationId, expectedVersion, reviewedEvidenceFingerprint, answers }`. `201` for version 1, `200` for the next version or a retry of an applied save; `409` with `reason` `DraftConflict` (`currentDraft`), `EvidenceChanged` (`currentEvidence`), `CheckpointMissing` (`missingCheckpointIds`) or `OperationIdReused` - nothing is written; `400` for invalid input; `404` for an unknown game |
 
 ---
 

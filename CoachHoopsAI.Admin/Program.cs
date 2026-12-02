@@ -22,6 +22,7 @@ builder.Services.AddHttpClient<IGameSessionApiClient, GameSessionApiClient>(Conf
 builder.Services.AddHttpClient<IGameCheckpointApiClient, GameCheckpointApiClient>(ConfigureApiClient);
 builder.Services.AddHttpClient<IGameReviewApiClient, GameReviewApiClient>(ConfigureApiClient);
 builder.Services.AddHttpClient<IGameObservationApiClient, GameObservationApiClient>(ConfigureApiClient);
+builder.Services.AddHttpClient<IStretchReviewApiClient, StretchReviewApiClient>(ConfigureApiClient);
 
 var app = builder.Build();
 

@@ -63,6 +63,11 @@ builder.Services.AddScoped<IValidator<GameObservationRequest>, GameObservationRe
 builder.Services.AddScoped<IGameObservationRepository, GameObservationRepository>();
 builder.Services.AddScoped<IGameObservationService, GameObservationService>();
 
+// Guided stretch review - saved drafts, one shared draft per game and checkpoint pair
+builder.Services.AddScoped<IValidator<StretchReviewSaveRequest>, StretchReviewSaveRequestValidator>();
+builder.Services.AddScoped<IStretchReviewRepository, StretchReviewRepository>();
+builder.Services.AddScoped<IStretchReviewService, StretchReviewService>();
+
 //OpenAI Client
 builder.Services.Configure<OpenAiOptions>(builder.Configuration.GetSection("OpenAI"));
 var aiProvider = builder.Configuration["Ai:Provider"]?.Trim();

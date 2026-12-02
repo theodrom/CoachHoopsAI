@@ -78,11 +78,52 @@ Tests for `CoachHoopsAI.Persistence`: the game-session (M4A) and game-checkpoint
   The three race tests run under both `READ_COMMITTED_SNAPSHOT` settings.
   `PauseInterceptor` gained a reader-executed hook, because SaveChanges runs its
   `UPDATE` as a reader (`OUTPUT 1`).
+- `StretchReviewRepositoryTests` *(guided stretch review, SQLite)*: a saved draft
+  round-trips with its evidence and answers, read in either pair order; the JSON
+  stores enums by name; a second create for the pair is `PairExists`; an update
+  writes only from the expected version and keeps `Id`/`CreatedUtc`; the list is
+  most recently saved first; a draft outlives a deleted checkpoint and stays
+  readable; a correction after a save shows as changed while the saved evidence
+  stays as saved; deleting the game deletes its drafts.
+- `SqlServer/StretchReviewSqlServerTests` *(guided stretch review, opt-in)*:
+  - an update from version 1, paused after its checks while another save commits
+    version 2, writes nothing and reports version 2
+  - two first saves of one pair: the unique pair index keeps one draft, and the
+    loser reports it
+  - 10 rounds of unforced races (a first save against its own retry; two different
+    saves from version 1): exactly one write each time, never two drafts, never a
+    lost newer save
+  - the `AddStretchReviewDrafts` migration on staff-review data leaves games,
+    checkpoints and observations untouched, and a draft can then be saved and read
 
-  Counting: the SQL Server tests are 13 test methods (3 facts and 10 theories with 2
-  rows each), so 23 cases when they run. When skipped, xUnit reports each theory
-  once, which is why this project shows "41 passed, 13 skipped" without SQL Server
-  and "64 passed" with it. Both runs contain the same tests.
+  The three race tests run under both `READ_COMMITTED_SNAPSHOT` settings. The
+  negative control (the `Version` predicate removed from `UpdateAsync`) fails them.
+  The two forced interleavings pause the first save at the start of its write
+  transaction (`Transaction != null`): after the service's checks, before its claims.
+- `SqlServer/StretchReviewEvidenceBoundarySqlServerTests` *(guided stretch review,
+  opt-in)*: the save boundary. Each case commits one evidence change - a checkpoint
+  correction, a verification, a new observation, a deleted checkpoint (raw `DELETE`,
+  as the app has none), or a team rename - while a save is between the service's
+  evidence check and its write, for a first save and for an update, under both
+  `READ_COMMITTED_SNAPSHOT` settings:
+  - the change commits first (the save paused before its write transaction): the
+    save returns `EvidenceChanged` (`CheckpointMissing` for the deletion) and the
+    draft is untouched (none created; version 1 unchanged);
+  - the save goes first (paused just before its draft write, holding its claims): the
+    change is seen **blocked on a lock** in `sys.dm_exec_requests` (not just slow);
+    after release the save succeeds with the reviewed evidence, the change then
+    commits, and the reopened draft reports `Changed` (`CheckpointMissing`).
+
+  All 20 cases failed before the fix. Negative controls: without the evidence
+  re-check 8 fail; without the checkpoint-row claim 3; without the session-row claim
+  5 (one a deadlock with the correction). Removing only the observation writer's own
+  claim fails none - the insert's foreign-key check already locks the session row.
+
+  Counting: the SQL Server tests are 19 test methods (4 facts, 13 theories with 2 rows
+  each, and 2 theories with 10 rows each), so 50 cases when they run. When skipped,
+  xUnit reports each theory once, which is why this project shows "49 passed, 19
+  skipped" without SQL Server and "99 passed" with it. Both runs contain the same
+  tests.
 
 ## Testing boundary
 

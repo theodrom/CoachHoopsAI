@@ -36,6 +36,28 @@ scores to rise.
   an elapsed game time.
 - A row whose score is lower than at the previous checkpoint is flagged.
 
+### Game completion is not established
+
+- The review never calls a score final and never says a game is over, won, or
+  lost. What is stored cannot establish completion:
+  - `GameFormat` holds the number and length of regulation periods and the length
+    of an overtime period. `OvertimePeriodMinutes` must be above zero in every
+    format, so it says how long an overtime would run, not whether one is played
+    or whether a game may end tied.
+  - `GameSession` has no status, result, or completion flag.
+  - A checkpoint is a recorded moment. A 0:00 checkpoint establishes the end of
+    **its period** ("End of Q4", "End of OT1"), not the end of the game: a lead
+    there does not prove no further play was recorded later or will be, and a tie
+    there does not prove that overtime follows.
+- So the latest checkpoint is shown as the **latest recorded score** with its
+  moment, and the timeline ends with "Nothing recorded after <moment>".
+- A `gameEnded` flag and `GameReviewCalculator.EndsGame` (lead at 0:00 of the last
+  regulation or an overtime period) were tried with the coach-facing layout and
+  removed before release, because they encoded basketball conventions the stored
+  rules do not state. A reliable "final" needs stored state - for example an
+  explicit coach-confirmed game result or a competition tie/overtime rule - which
+  is later work, not an inference from checkpoints.
+
 ### Comparing two checkpoints
 
 - The coach picks any two distinct checkpoints; they are compared in game order
@@ -62,6 +84,8 @@ scores to rise.
   comparison needs two, linking to the checkpoint page.
 - The two selected checkpoints live in the Admin URL (`?a=&b=`), so a reload, or a
   return from correcting a checkpoint, shows the comparison with the saved data.
+- A completed game and a game whose later checkpoints were never entered look the
+  same in the review until completion is stored explicitly.
 - The review flags inconsistencies but cannot say which entry is wrong. Fixing one
   is the existing M4B correction workflow.
 - Analysis integration, live feeds, and findings about an interval remain later
