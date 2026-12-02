@@ -24,6 +24,14 @@ namespace CoachHoopsAI.Persistence.Entities
         public DateTime CreatedUtc { get; set; }
         public DateTime? CorrectedUtc { get; set; }
 
+        // Staff review. Revision is the version of the recorded data (1 when saved,
+        // +1 per correction; a concurrency token). VerifiedRevision/VerifiedUtc record
+        // the latest staff verification; it is current only while VerifiedRevision
+        // equals Revision. Corrections never write these two columns.
+        public int Revision { get; set; }
+        public int? VerifiedRevision { get; set; }
+        public DateTime? VerifiedUtc { get; set; }
+
         // Optional cumulative box-score counts, flattened into nullable columns
         // (EF Core complex types: HomeStats_Points, AwayStats_Fouls, ...). Null
         // columns mean "not recorded".

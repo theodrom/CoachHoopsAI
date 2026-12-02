@@ -248,6 +248,13 @@ Optional:
 (`"Manual"`/`"PeriodEnd"`), `createdUtc`, and `correctedUtc` (`null` until the
 checkpoint is first corrected).
 
+Staff review (additive): `revision` (`1` when saved, `+1` for each correction that
+changes the entry) and `verification` - `{ status, verifiedRevision, verifiedUtc }`
+with `status` `"NotVerified"`, `"Verified"` (the current revision was checked), or
+`"ChangedSinceVerified"` (corrected after an earlier revision was checked).
+`verifiedRevision`/`verifiedUtc` are `null` until first verified. See
+"Staff review" below.
+
 ### GET .../checkpoints
 
 All checkpoints of the game in **game order**: period ascending, then clock
@@ -276,12 +283,27 @@ unique index decides. The losing request gets `200` (same data) or `409`
 
 ### PUT .../checkpoints/{checkpointId} (correct)
 
-An explicit correction: a full replacement of `timing`, scores, and stats. It may
-move the checkpoint to another free moment. `id`, `source`, and `createdUtc` are
-kept, and `correctedUtc` is set. It returns `200` (also when nothing changed),
-or `409` with `existingCheckpoint` when another checkpoint holds the target
-moment. A period-end checkpoint must stay at `0` seconds, though its period can
-be corrected.
+An explicit correction: a full replacement of `timing`, scores, and stats, plus
+the required `revision` of the checkpoint as the client displayed it
+(`CorrectGameCheckpointRequest`; `400` keyed `Revision` when missing or below 1).
+It may move the checkpoint to another free moment. `id`, `source`, and
+`createdUtc` are kept, and `correctedUtc` is set. It returns `200` (also when
+nothing changed), or `409` with `existingCheckpoint` when another checkpoint
+holds the target moment.
+
+*(Staff review)* If the checkpoint is no longer at `revision` - someone else
+corrected it after it was opened - nothing is written and the response is `409`
+(title "The checkpoint was changed after you opened it.") with
+`currentCheckpoint`, the current `GameCheckpointResponse`. The client should show
+it next to the user's edit and let them decide; to apply the edit anyway, send it
+again with `currentCheckpoint.revision`. The revision is checked before the
+entry, so the conflict is reported even if the entry has other problems. When
+the current data already equals the submitted entry, the stale `revision` is
+not a conflict: `200` with the unchanged checkpoint (safe retry). The server
+never replays a stale correction. A period-end checkpoint must stay at `0` seconds, though its period can
+be corrected. A correction that changes the entry increments `revision`, so a
+previous staff verification becomes `ChangedSinceVerified`; one that changes
+nothing keeps both.
 
 ## Game review (M4C)
 
@@ -307,6 +329,11 @@ minutes). See `Docs/ADR-0007-game-review.md`.
   `scoreDecreasedSincePrevious`. End of a period and start of the next are separate
   entries with the same `elapsedGameSeconds`.
 - `canCompare` - `true` once the game has two checkpoints.
+- `verification` *(staff review)* - `{ total, verified, notVerified,
+  changedSinceVerified, needsVerification, allVerified }` across the game's
+  checkpoints (`allVerified` is `false` for a game without checkpoints). Each
+  timeline `checkpoint` carries its own `verification`, and so do a comparison's
+  `from`/`to`; a comparison is available whatever their status.
 
 ### GET .../review/comparison (`CheckpointComparisonResponse`)
 
@@ -338,6 +365,53 @@ Example (My team = Away; Q3 6:00 Home 50 / Away 40, Q3 4:00 Home 52 / Away 52):
 `fromMyTeamMargin: -10`, `toMyTeamMargin: 0`, `myTeamMarginChange: 10` - the same
 whichever checkpoint is passed as `first`.
 
+## Staff review (first slice, after M4C)
+
+Staff verify the recorded data of each checkpoint and add their own observations.
+See `Docs/ADR-0008-staff-review.md`. This is a **local prototype**: there is no
+authentication or team roles yet, so a verification records no person, and an
+observation's author name is self-declared. Verification covers a checkpoint's
+moment, scores, and box-score counts only - not game details.
+
+| Method | Route | Result |
+|---|---|---|
+| `PUT` | `/api/game-sessions/{sessionId}/checkpoints/{checkpointId}/verification` | `200` with the `GameCheckpointResponse` (also when that revision was already verified); `409` when the checkpoint was corrected after the given revision; `400` for a missing or non-positive `revision`; `404` for an unknown game or checkpoint (or one of another game) |
+| `GET` | `/api/game-sessions/{sessionId}/observations` | `200` with the observations, oldest first; `404` for an unknown game |
+| `POST` | `/api/game-sessions/{sessionId}/observations` | `201` with the new observation; `200` with the original when this `operationId` was already stored with the same content (retry); `409` with `existingObservation` when the `operationId` was used for different content; `400` for invalid input (including a missing `operationId`); `404` for an unknown game |
+
+### PUT .../verification (`CheckpointVerificationRequest`)
+
+`{ "revision": 2 }` - the `revision` of the checkpoint the staff member checked,
+as returned by the API. It is verified only if it is still the current revision.
+Otherwise nothing is verified and the `409` ProblemDetails carries
+`currentCheckpoint` (a `GameCheckpointResponse`) with the data to check instead.
+This is not period-end confirmation: a `"PeriodEnd"` `source` only says how a
+checkpoint was captured.
+
+### Observations (`GameObservationRequest` / `GameObservationResponse`)
+
+Request: `operationId` (required, non-empty GUID), `authorName` (required, up to
+80 characters after trimming) and `text` (required, up to 4000 characters after
+trimming; line breaks are kept). Response: `id`, `gameSessionId`, `operationId`,
+`authorName`, `authorVerified` (always `false` until staff sign-in exists -
+clients must not present the name as a verified identity), `text`, `createdUtc`.
+Observations are append-only: there is no `PUT` or `DELETE`.
+
+**Retry contract.** Generate a new `operationId` for each observation the user
+submits, and send the same one again only to retry that submission (e.g. after a
+timeout or a dropped connection, when it is unknown whether the first attempt was
+stored). A game stores at most one observation per `operationId` (unique index):
+
+| Request | Response | Stored |
+|---|---|---|
+| New `operationId` | `201`, the new observation | one new row |
+| Same `operationId`, same `authorName` and `text` (compared after trimming) | `200`, the original observation (its `id` and `createdUtc`) | nothing new |
+| Same `operationId`, different content | `409`, ProblemDetails with `existingObservation` | nothing |
+| Different `operationId`, identical text | `201` - a separate observation | one new row |
+
+Concurrent attempts with one `operationId` store one row; each gets that
+observation.
+
 ## Error Handling
 
 Invalid requests return:
@@ -347,7 +421,9 @@ Invalid requests return:
 - Field-level errors
 
 Requests that clash with stored game data (M4B: a checkpoint already at that
-moment, a locked format, or period-end capture turned off) return HTTP 409 with
+moment, a locked format, or period-end capture turned off; staff review: a
+correction or verification of a revision that is no longer current, or an
+observation `operationId` reused for different content) return HTTP 409 with
 ProblemDetails (`title`, `detail`).
 
 See `Docs/06-validation.md` for the validation rules themselves.

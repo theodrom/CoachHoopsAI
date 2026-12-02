@@ -50,6 +50,21 @@ plus `GameDiagnosticsCalculator`.
   - the acceptance comparison in reverse selection order
   - the same checkpoint twice; another game's or an unknown checkpoint
   - reviewing writes nothing
+- Checkpoint verification (staff review, `CheckpointVerificationServiceTests`):
+  verify, verify again (no new timestamp), a correction after verification needs
+  checking again, an unchanged correction keeps it, a stale revision verifies
+  nothing, a correction committing between the verify's read and write verifies
+  nothing, a correction from a stale revision is a `RevisionConflict` that writes
+  nothing (also when it loses a write race, and before the entry is checked),
+  reapplying on the current revision saves it, a stale revision whose data
+  already matches is `Unchanged`, not-found cases, period-end capture is not verification, and
+  the review's summary and comparison before any verification.
+- `GameObservationService` (staff review): trimmed author and text, two differing
+  observations kept, oldest first and scoped to the game, an unknown game; the
+  operation-id contract - a retry returns the original, identical text with a new
+  id is a second observation, an id reused for other content stores nothing, the
+  same id in another game is separate, a concurrent attempt winning the index
+  returns the winner, and an empty id is rejected.
 
 ## Testing boundary
 
@@ -67,7 +82,8 @@ All in `TestDoubles/` - hand-written, no mocking framework:
 - `FakeLlmSuggestionClient` - records what it was grounded with; returns configured suggestions
 - `FakeRulesProfileProvider` - records the level/override it was called with; returns a configured `ResolvedRulesProfile`
 - `FakeGameSessionRepository` - in-memory dictionary honoring the real repository's contract: update never changes `Id`/`CreatedUtc`/`FormatLocked`, an unknown id returns `NotFound`, and a stale `FormatLocked` returns `Conflict`. A `BeforeUpdate` hook simulates a first checkpoint landing mid-update.
-- `FakeGameCheckpointRepository` *(M4B)* - in-memory checkpoints sharing the session fake's store. Each write checks the validated format against the session's current format (`FormatChanged`) and the moment against existing checkpoints (`MomentOccupied`), then locks the format. A `BeforeWrite` hook simulates a concurrent format edit or save.
+- `FakeGameCheckpointRepository` *(M4B)* - in-memory checkpoints sharing the session fake's store. Each write checks the validated format against the session's current format (`FormatChanged`) and the moment against existing checkpoints (`MomentOccupied`), then locks the format. A `BeforeWrite` hook simulates a concurrent format edit or save. *(Staff review)* A correction commits only from the stored revision (`RevisionChanged` otherwise) and never writes the verification; `VerifyAsync` checks the revision, and a `BeforeVerify` hook simulates a correction landing mid-verify.
+- `FakeGameObservationRepository` *(staff review)* - in-memory, append-only list with the unique (game, operation id) check, and a `BeforeAdd` hook to simulate a concurrent attempt.
 
 ## Running
 

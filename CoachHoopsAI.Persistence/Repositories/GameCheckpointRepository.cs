@@ -59,7 +59,8 @@ namespace CoachHoopsAI.Persistence.Repositories
                 Id = checkpoint.Id,
                 GameSessionId = checkpoint.GameSessionId,
                 Source = checkpoint.Source,
-                CreatedUtc = checkpoint.CreatedUtc
+                CreatedUtc = checkpoint.CreatedUtc,
+                Revision = checkpoint.Revision
             };
             Apply(checkpoint, entity);
             db.GameCheckpoints.Add(entity);
@@ -80,10 +81,43 @@ namespace CoachHoopsAI.Persistence.Repositories
             if (entity == null)
                 return CheckpointWriteStatus.CheckpointNotFound;
 
-            // Id, GameSessionId, Source, and CreatedUtc are deliberately left untouched.
+            // The correction was made from the previous revision. If another one has
+            // committed since, write nothing: the service reports a RevisionConflict
+            // with the current data. The Revision concurrency token repeats this
+            // check in the UPDATE itself.
+            if (entity.Revision != checkpoint.Revision - 1)
+                return CheckpointWriteStatus.RevisionChanged;
+
+            // Id, GameSessionId, Source, CreatedUtc, and the verification columns are
+            // deliberately left untouched: a recorded verification keeps naming the
+            // revision that was checked, which is now an earlier one.
             Apply(checkpoint, entity);
+            entity.Revision = checkpoint.Revision;
 
             return await SaveAndCommitAsync(tx);
+        }
+
+        // One conditional UPDATE: it only matches while the stored revision is the one
+        // being verified. Under SQL Server it waits for an in-flight correction of the
+        // row to finish, then re-checks the revision, so it can never attach to data
+        // committed after the staff member loaded it. It does not claim the session
+        // row: verifying changes no recorded data.
+        public async Task<CheckpointVerifyWriteStatus> VerifyAsync(Guid gameSessionId, Guid checkpointId, CheckpointVerification verification)
+        {
+            ArgumentNullException.ThrowIfNull(verification);
+
+            var updated = await db.GameCheckpoints
+                .Where(x => x.GameSessionId == gameSessionId && x.Id == checkpointId && x.Revision == verification.Revision)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(x => x.VerifiedRevision, verification.Revision)
+                    .SetProperty(x => x.VerifiedUtc, verification.VerifiedUtc));
+
+            if (updated == 1)
+                return CheckpointVerifyWriteStatus.Written;
+
+            return await db.GameCheckpoints.AnyAsync(x => x.GameSessionId == gameSessionId && x.Id == checkpointId)
+                ? CheckpointVerifyWriteStatus.RevisionChanged
+                : CheckpointVerifyWriteStatus.CheckpointNotFound;
         }
 
         // Locks the session row and its format for the rest of the transaction. An
@@ -110,6 +144,13 @@ namespace CoachHoopsAI.Persistence.Repositories
             try
             {
                 await db.SaveChangesAsync();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // The Revision token: another correction committed after this one read
+                // the row.
+                db.ChangeTracker.Clear();
+                return CheckpointWriteStatus.RevisionChanged;
             }
             catch (DbUpdateException ex) when (DbExceptions.IsUniqueViolation(ex))
             {
@@ -142,6 +183,10 @@ namespace CoachHoopsAI.Persistence.Repositories
             Source = e.Source,
             CreatedUtc = e.CreatedUtc,
             CorrectedUtc = e.CorrectedUtc,
+            Revision = e.Revision,
+            Verification = e.VerifiedRevision is int verifiedRevision && e.VerifiedUtc is DateTime verifiedUtc
+                ? new CheckpointVerification { Revision = verifiedRevision, VerifiedUtc = verifiedUtc }
+                : null,
             Entry = new CheckpointEntry
             {
                 Timing = new GameTiming

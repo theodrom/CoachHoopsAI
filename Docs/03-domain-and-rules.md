@@ -116,6 +116,25 @@ and checkpoints, and stores or judges nothing.
 These are facts about the recorded data, not findings. See
 `Docs/ADR-0007-game-review.md`.
 
+### Staff review (first slice, after M4C)
+
+- `GameCheckpoint.Revision` - `FirstRevision` (`1`) when saved. `Corrected(entry,
+  utc)` returns the next revision. `Verified(utc)` records a
+  `CheckpointVerification` (`Revision`, `VerifiedUtc`) for the current revision.
+- `GameCheckpoint.VerificationStatus` is derived: `NotVerified` (no
+  verification), `Verified` (it names the current revision), or
+  `ChangedSinceVerified` (it names an earlier one). Because a correction only
+  moves `Revision`, it can never leave an earlier verification looking current.
+- `CheckpointVerificationSummary.Of(checkpoints)` - counts per status,
+  `NeedsVerification`, and `AllVerified` (false with no checkpoints).
+- Verification is independent of `CheckpointSource`: a `PeriodEnd` checkpoint is
+  captured by "Confirm period end" and starts `NotVerified` like any other.
+- `CoachHoopsAI.Domain.GameObservations.GameObservation` - a staff member's own
+  observation about a game (`AuthorName`, `Text`, `CreatedUtc`). It is append-only,
+  and `AuthorName` is self-declared, not a verified identity.
+
+See `Docs/ADR-0008-staff-review.md`.
+
 ## Rules Engine
 
 StatRulesEngine evaluates:

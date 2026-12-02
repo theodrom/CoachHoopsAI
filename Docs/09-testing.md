@@ -5,28 +5,27 @@
 | Project | Tests what | Boundary |
 |---|---|---|
 | `CoachHoopsAI.Domain.Tests` | `StatRulesEngine` rules and boundaries, `GameFormat`/`GameTiming`, `CalculatedMetricsCalculator`, `GameCalculatedMetricsCalculator` | Unit - pure domain logic, no fakes needed |
-| `CoachHoopsAI.Application.Tests` | `GameAnalysisService` orchestration, `GameDiagnosticsCalculator`, and the game-session, checkpoint (M4B), and game-review (M4C) services | Unit - rules engine, LLM client, and profile provider replaced with hand-written fakes |
-| `CoachHoopsAI.Api.Tests` | Request/response mapping (`AnalyzeGameMappings`, game-session, checkpoint, and review mappings), FluentValidation validators, and (M4B/M4C) how the game-session, checkpoint, and review controllers map service outcomes to status codes | Unit - validators, mappings, and controller actions called directly with hand-written fake services; no HTTP server |
+| `CoachHoopsAI.Application.Tests` | `GameAnalysisService` orchestration, `GameDiagnosticsCalculator`, and the game-session, checkpoint (M4B), game-review (M4C), and staff review services | Unit - rules engine, LLM client, and profile provider replaced with hand-written fakes |
+| `CoachHoopsAI.Api.Tests` | Request/response mapping (`AnalyzeGameMappings`, game-session, checkpoint, and review mappings), FluentValidation validators, and (M4B/M4C, staff review) how the controllers map service outcomes to status codes and conflict bodies | Unit - validators, mappings, and controller actions called directly with hand-written fake services; no HTTP server |
 | `CoachHoopsAI.Infrastructure.Tests` | The internal-identifier leak filter in `OpenAiSuggestionClientHttp` | Boundary - exercises the real client's public method against a fake `HttpMessageHandler`; **does not call the real OpenAI API** |
-| `CoachHoopsAI.Persistence.Tests` | `GameSessionRepository`, `GameCheckpointRepository`, and their EF Core mapping (M4A/M4B); opt-in SQL Server tests for checkpoint concurrency and the M4B migration | Persistence-boundary - the real `CoachHoopsAIDbContext` against an **in-memory SQLite** database (no migrations executed); the opt-in `SqlServer/` tests run the real migrations on a throwaway SQL Server database |
+| `CoachHoopsAI.Persistence.Tests` | `GameSessionRepository`, `GameCheckpointRepository`, and their EF Core mapping (M4A/M4B), and observations; opt-in SQL Server tests for checkpoint and verification concurrency and the migrations on existing data | Persistence-boundary - the real `CoachHoopsAIDbContext` against an **in-memory SQLite** database (no migrations executed); the opt-in `SqlServer/` tests run the real migrations on a throwaway SQL Server database |
 
 Each project's own README documents what it currently covers in more detail.
 
 ## Current total
 
-549 test cases across the five projects (Domain 229 + Application 65 + Api 200 +
-Infrastructure 15 + Persistence 40), all passing as of 2026-11-27 (M4C) with
+638 test cases across the five projects (Domain 237 + Application 91 + Api 231 +
+Infrastructure 15 + Persistence 64), all passing as of 2026-12-02 (staff review) with
 SQL Server enabled.
 
-Without `COACHHOOPSAI_TEST_SQLSERVER`, the runner reports **537 passed and 7
-skipped** (Persistence: 28 passed, 7 skipped, total 35). That is the same set of
-tests counted differently, not a smaller set. The 7 skipped entries are the 7
-opt-in SQL Server test *methods*: 2 `[SqlServerFact]`s and 5
-`[SqlServerTheory]`s with 2 data rows each. When a theory is skipped, xUnit
-reports it once and never expands its rows, but when it runs, each row is its own
-test case. So the SQL Server tests are 2 + 5 x 2 = 12 cases, and 537 + 12 = 549.
-The skipped run's total (544) is 5 lower only because of the 5 collapsed
-theories. The other four projects report the same counts either way. This number will drift as tests are added - treat it as a snapshot,
+Without `COACHHOOPSAI_TEST_SQLSERVER`, the runner reports **615 passed and 13
+skipped** (Persistence: 41 passed, 13 skipped, total 54). That is the same set of
+tests counted differently, not a smaller set. The 13 skipped entries are the 13
+opt-in SQL Server test *methods*: 3 `[SqlServerFact]`s and 10 `[SqlServerTheory]`s
+with 2 data rows each. When a theory is skipped, xUnit reports it once and never expands its rows,
+but when it runs, each row is its own test case. So the SQL Server tests are
+3 + 10 x 2 = 23 cases, and 615 + 23 = 638. The skipped run's total (628)
+is 10 lower only because of the collapsed theory rows. The other four projects report the same counts either way. This number will drift as tests are added - treat it as a snapshot,
 not a target.
 
 ## Unit vs. API-boundary vs. infrastructure-boundary
@@ -52,7 +51,12 @@ not a target.
     interleaving forced by pausing a real repository command (`PauseInterceptor`)
     and 25 unforced races, all run with `READ_COMMITTED_SNAPSHOT` both off and on;
   - concurrent saves of one moment, decided by the unique index;
-  - the `AddGameCheckpoints` migration on a database with existing M4A games.
+  - the `AddGameCheckpoints` migration on a database with existing M4A games;
+  - *(staff review)* a checkpoint verification racing a correction of the same
+    row - forced both ways and 20 unforced races, under both RCSI settings - so
+    a correction can never leave a stale verification looking current;
+  - the `AddStaffReview` migration on a database with existing M4C checkpoints
+    (revision 1, not verified, and still reviewable and comparable).
 
   They run only when `COACHHOOPSAI_TEST_SQLSERVER` holds a server connection
   string, and are skipped otherwise. The harness uses a 60-second connect timeout and

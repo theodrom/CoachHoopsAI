@@ -15,7 +15,12 @@ namespace CoachHoopsAI.Application.Models
 
         // Another checkpoint already holds this session, period, and clock (enforced
         // by a unique index, so this also covers concurrent saves).
-        MomentOccupied
+        MomentOccupied,
+
+        // Update: the stored checkpoint is no longer the revision the correction was
+        // based on (another correction committed first). Nothing was written; the
+        // caller re-reads, and reports a RevisionConflict.
+        RevisionChanged
     }
 
     public enum CheckpointSaveStatus
@@ -47,7 +52,12 @@ namespace CoachHoopsAI.Application.Models
         PeriodEndCaptureDisabled,
 
         // The game format kept changing while saving; the coach can retry.
-        FormatChanged
+        FormatChanged,
+
+        // Correct: the checkpoint was corrected by someone else after the coach opened
+        // the revision they edited. Nothing was written; Checkpoint is the current
+        // version, for the coach to review before deciding to reapply their edit.
+        RevisionConflict
     }
 
     public sealed record CheckpointSaveResult(CheckpointSaveStatus Status, GameCheckpoint? Checkpoint = null, string? Error = null);

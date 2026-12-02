@@ -156,7 +156,7 @@ See [Docs/samples/README.md](Docs/samples/README.md) for per-sample details. The
 
 ## Current Limitations
 
-- No authentication
+- No authentication. Staff review therefore records no verifier, and observation author names are self-declared (shown as "not verified").
 
 Authentication and user roles will be introduced in a future version.
 

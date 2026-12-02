@@ -21,6 +21,7 @@ public class GameCheckpointsControllerTests
         public CheckpointSaveResult Next { get; set; } = new(CheckpointSaveStatus.Created);
         public IReadOnlyList<GameCheckpoint>? List { get; set; } = Array.Empty<GameCheckpoint>();
         public CheckpointSource? LastSource { get; private set; }
+        public int? LastRevision { get; private set; }
         public int Calls { get; private set; }
 
         public Task<IReadOnlyList<GameCheckpoint>?> ListAsync(Guid gameSessionId) => Task.FromResult(List);
@@ -35,11 +36,16 @@ public class GameCheckpointsControllerTests
             return Task.FromResult(Next);
         }
 
-        public Task<CheckpointSaveResult> CorrectAsync(Guid gameSessionId, Guid checkpointId, CheckpointEntry entry)
+        public Task<CheckpointSaveResult> CorrectAsync(Guid gameSessionId, Guid checkpointId, int revision, CheckpointEntry entry)
         {
             Calls++;
+            LastRevision = revision;
             return Task.FromResult(Next);
         }
+
+        // Verification has its own controller (CheckpointVerificationControllerTests).
+        public Task<CheckpointVerifyResult> VerifyAsync(Guid gameSessionId, Guid checkpointId, int revision) =>
+            throw new NotSupportedException();
     }
 
     private readonly FakeCheckpointService _service = new();
@@ -48,7 +54,10 @@ public class GameCheckpointsControllerTests
     public GameCheckpointsControllerTests()
     {
         var entryValidator = new GameCheckpointRequestValidator(new GameTimingDtoValidator(), new CheckpointTeamStatsDtoValidator());
-        _sut = new GameCheckpointsController(_service, new CreateGameCheckpointRequestValidator(entryValidator), entryValidator)
+        _sut = new GameCheckpointsController(
+            _service,
+            new CreateGameCheckpointRequestValidator(entryValidator),
+            new CorrectGameCheckpointRequestValidator(entryValidator))
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
@@ -60,6 +69,14 @@ public class GameCheckpointsControllerTests
         HomeScore = 44,
         AwayScore = 44,
         Source = source
+    };
+
+    private static CorrectGameCheckpointRequest Correction(int? revision = 1) => new()
+    {
+        Timing = new GameTimingDto { CurrentPeriod = 3, ClockRemainingSeconds = 240 },
+        HomeScore = 44,
+        AwayScore = 44,
+        Revision = revision
     };
 
     private static GameCheckpoint Checkpoint(int home = 44) => new()
@@ -181,9 +198,40 @@ public class GameCheckpointsControllerTests
         var checkpoint = Checkpoint();
         _service.Next = new CheckpointSaveResult(status, checkpoint);
 
-        var result = (await _sut.Correct(SessionId, checkpoint.Id, Request())).Result;
+        var result = (await _sut.Correct(SessionId, checkpoint.Id, Correction(revision: 4))).Result;
 
         Assert.Equal(checkpoint.Id, Assert.IsType<GameCheckpointResponse>(Assert.IsType<OkObjectResult>(result).Value).Id);
+        Assert.Equal(4, _service.LastRevision);
+    }
+
+    [Fact]
+    public async Task Correct_RevisionConflict_Returns409_WithTheCurrentCheckpoint()
+    {
+        var current = Checkpoint(home: 52) with { Revision = 2 };
+        _service.Next = new CheckpointSaveResult(CheckpointSaveStatus.RevisionConflict, current);
+
+        var result = (await _sut.Correct(SessionId, current.Id, Correction(revision: 1))).Result;
+
+        var conflict = Assert.IsType<ConflictObjectResult>(result);
+        var problem = Assert.IsType<ProblemDetails>(conflict.Value);
+        Assert.Equal(StatusCodes.Status409Conflict, problem.Status);
+        Assert.Equal("The checkpoint was changed after you opened it.", problem.Title);
+        var body = Assert.IsType<GameCheckpointResponse>(problem.Extensions["currentCheckpoint"]);
+        Assert.Equal(2, body.Revision);
+        Assert.Equal(52, body.HomeScore);
+        Assert.False(problem.Extensions.ContainsKey("existingCheckpoint"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    public async Task Correct_MissingOrInvalidRevision_Returns400_WithoutCallingTheService(int? revision)
+    {
+        var result = (await _sut.Correct(SessionId, Guid.NewGuid(), Correction(revision))).Result;
+
+        var bad = Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Contains("Revision", Assert.IsType<ValidationProblemDetails>(bad.Value).Errors.Keys);
+        Assert.Equal(0, _service.Calls);
     }
 
     [Fact]
@@ -191,7 +239,7 @@ public class GameCheckpointsControllerTests
     {
         _service.Next = new CheckpointSaveResult(CheckpointSaveStatus.CheckpointNotFound);
 
-        Assert.IsType<NotFoundResult>((await _sut.Correct(SessionId, Guid.NewGuid(), Request())).Result);
+        Assert.IsType<NotFoundResult>((await _sut.Correct(SessionId, Guid.NewGuid(), Correction())).Result);
     }
 
     [Fact]

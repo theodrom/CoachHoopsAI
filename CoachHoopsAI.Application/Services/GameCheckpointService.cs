@@ -4,7 +4,8 @@ using CoachHoopsAI.Domain.GameCheckpoints;
 
 namespace CoachHoopsAI.Application.Services
 {
-    // M4B: capture, list, and correct game checkpoints. Format-independent input
+    // M4B: capture, list, and correct game checkpoints. Staff review: verify the
+    // recorded data of a checkpoint's current revision. Format-independent input
     // checks happen at the API boundary; this service validates the period and clock
     // against the session's stored GameFormat, applies the one-checkpoint-per-moment
     // and period-end rules, and owns identity and timestamps.
@@ -89,7 +90,7 @@ namespace CoachHoopsAI.Application.Services
             return new CheckpointSaveResult(CheckpointSaveStatus.FormatChanged);
         }
 
-        public async Task<CheckpointSaveResult> CorrectAsync(Guid gameSessionId, Guid checkpointId, CheckpointEntry entry)
+        public async Task<CheckpointSaveResult> CorrectAsync(Guid gameSessionId, Guid checkpointId, int revision, CheckpointEntry entry)
         {
             ArgumentNullException.ThrowIfNull(entry);
 
@@ -102,6 +103,19 @@ namespace CoachHoopsAI.Application.Services
                 var current = await checkpoints.GetAsync(gameSessionId, checkpointId);
                 if (current == null)
                     return new CheckpointSaveResult(CheckpointSaveStatus.CheckpointNotFound);
+
+                // The correction was made to the revision the coach opened. If another
+                // correction has changed the checkpoint since, nothing is written: the
+                // coach sees the current data and decides whether to reapply their edit.
+                // A stale correction is never replayed silently. The one exception writes
+                // nothing either: when the current data already is exactly this entry (for
+                // example a retry of a correction that did commit), it is Unchanged.
+                if (current.Revision != revision)
+                {
+                    return current.Entry == entry
+                        ? new CheckpointSaveResult(CheckpointSaveStatus.Unchanged, current)
+                        : new CheckpointSaveResult(CheckpointSaveStatus.RevisionConflict, current);
+                }
 
                 // Keep the capture source truthful: a period-end checkpoint can be moved
                 // to another period (the wrong one was confirmed) but stays at 0:00.
@@ -126,7 +140,9 @@ namespace CoachHoopsAI.Application.Services
                         return new CheckpointSaveResult(CheckpointSaveStatus.MomentOccupied, occupant);
                 }
 
-                var corrected = current with { Entry = entry, CorrectedUtc = DateTime.UtcNow };
+                // The next revision: a staff verification of the previous one no longer
+                // applies to this data.
+                var corrected = current.Corrected(entry, DateTime.UtcNow);
 
                 switch (await checkpoints.UpdateAsync(corrected, format))
                 {
@@ -141,12 +157,48 @@ namespace CoachHoopsAI.Application.Services
 
                     case CheckpointWriteStatus.MomentOccupied:
                     case CheckpointWriteStatus.FormatChanged:
-                        // Re-read and re-check; the next attempt reports the occupant.
+                    case CheckpointWriteStatus.RevisionChanged:
+                        // Re-read and re-check. The next attempt reports the occupant or,
+                        // when another correction committed first (RevisionChanged), a
+                        // RevisionConflict with the current checkpoint - never a replay.
                         continue;
                 }
             }
 
             return new CheckpointSaveResult(CheckpointSaveStatus.FormatChanged);
+        }
+
+        public async Task<CheckpointVerifyResult> VerifyAsync(Guid gameSessionId, Guid checkpointId, int revision)
+        {
+            if (await sessions.GetByIdAsync(gameSessionId) == null)
+                return new CheckpointVerifyResult(CheckpointVerifyStatus.SessionNotFound);
+
+            var current = await checkpoints.GetAsync(gameSessionId, checkpointId);
+            if (current == null)
+                return new CheckpointVerifyResult(CheckpointVerifyStatus.CheckpointNotFound);
+
+            if (current.Revision != revision)
+                return new CheckpointVerifyResult(CheckpointVerifyStatus.RevisionChanged, current);
+
+            if (current.VerificationStatus == CheckpointVerificationStatus.Verified)
+                return new CheckpointVerifyResult(CheckpointVerifyStatus.AlreadyVerified, current);
+
+            var verified = current.Verified(DateTime.UtcNow);
+            switch (await checkpoints.VerifyAsync(gameSessionId, checkpointId, verified.Verification!))
+            {
+                case CheckpointVerifyWriteStatus.Written:
+                    return new CheckpointVerifyResult(CheckpointVerifyStatus.Verified, verified);
+
+                case CheckpointVerifyWriteStatus.CheckpointNotFound:
+                    return new CheckpointVerifyResult(CheckpointVerifyStatus.CheckpointNotFound);
+
+                default:
+                    // A correction committed after the read above: report the new data.
+                    var latest = await checkpoints.GetAsync(gameSessionId, checkpointId);
+                    return latest == null
+                        ? new CheckpointVerifyResult(CheckpointVerifyStatus.CheckpointNotFound)
+                        : new CheckpointVerifyResult(CheckpointVerifyStatus.RevisionChanged, latest);
+            }
         }
 
         private static CheckpointSaveResult MatchExisting(GameCheckpoint existing, CheckpointEntry entry) =>

@@ -72,7 +72,14 @@ namespace CoachHoopsAI.Api.Contracts
                 AwayStats = ToDto(e.AwayStats),
                 Source = checkpoint.Source.ToString(),
                 CreatedUtc = checkpoint.CreatedUtc,
-                CorrectedUtc = checkpoint.CorrectedUtc
+                CorrectedUtc = checkpoint.CorrectedUtc,
+                Revision = checkpoint.Revision,
+                Verification = new CheckpointVerificationResponse
+                {
+                    Status = checkpoint.VerificationStatus.ToString(),
+                    VerifiedRevision = checkpoint.Verification?.Revision,
+                    VerifiedUtc = checkpoint.Verification?.VerifiedUtc
+                }
             };
         }
 

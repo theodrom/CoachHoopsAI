@@ -23,7 +23,7 @@ Introduced in **V2.1**.
 
 ### DbContext
 
-- `CoachHoopsAIDbContext` � exposes `Analyses` (`DbSet<AnalysisRecordEntity>`), with indexes on `CreatedUtc`, `TeamName`, `GameDate`, and `GameSessions` (`DbSet<GameSessionEntity>`, M4A), with indexes on `GameDate` and `CreatedUtc`, and `GameCheckpoints` (`DbSet<GameCheckpointEntity>`, M4B), with a **unique** index on `(GameSessionId, Period, ClockRemainingSeconds)`
+- `CoachHoopsAIDbContext` � exposes `Analyses` (`DbSet<AnalysisRecordEntity>`), with indexes on `CreatedUtc`, `TeamName`, `GameDate`, and `GameSessions` (`DbSet<GameSessionEntity>`, M4A), with indexes on `GameDate` and `CreatedUtc`, and `GameCheckpoints` (`DbSet<GameCheckpointEntity>`, M4B), with a **unique** index on `(GameSessionId, Period, ClockRemainingSeconds)`, and `GameObservations` (`DbSet<GameObservationEntity>`, staff review), indexed on `(GameSessionId, CreatedUtc)`
 
 ### Entities
 
@@ -31,7 +31,9 @@ Introduced in **V2.1**.
 
 - `GameSessionEntity` *(M4A)* - one **mutable** row per game session in the `GameSessions` table. It holds the Home/Away team names, `MyTeamSide` and `NeutralSite` (both stored **by name**, e.g. `"Away"`/`"Unknown"`, never by ordinal), `GameDate` (SQL `date`), the `GameFormat` flattened into `RegulationPeriods`/`RegulationPeriodMinutes`/`OvertimePeriodMinutes`/`GameFormatName`, the optional competition/season/venue/city, and `Officials` as a JSON array in one text column. `CreatedUtc`/`UpdatedUtc` are read back as UTC. *(M4B)* `PeriodEndCaptureEnabled` (bit, existing rows default to on) and `FormatLocked` (bit, set by the first checkpoint, never cleared; an EF Core **concurrency token**).
 
-- `GameCheckpointEntity` *(M4B)* - one row per checkpoint in the `GameCheckpoints` table (FK to `GameSessions`, cascade delete): `Period`, `ClockRemainingSeconds`, `HomeScore`/`AwayScore`, `Source` (by name), `CreatedUtc`/`CorrectedUtc` (read back as UTC), and 28 nullable box-score columns (`HomeStats_*`/`AwayStats_*`, EF Core complex types). Null means not recorded.
+- `GameCheckpointEntity` *(M4B)* - one row per checkpoint in the `GameCheckpoints` table (FK to `GameSessions`, cascade delete): `Period`, `ClockRemainingSeconds`, `HomeScore`/`AwayScore`, `Source` (by name), `CreatedUtc`/`CorrectedUtc` (read back as UTC), and 28 nullable box-score columns (`HomeStats_*`/`AwayStats_*`, EF Core complex types). Null means not recorded. *(Staff review)* `Revision` (`int`, `1` when saved, `+1` per correction; an EF Core **concurrency token**), and `VerifiedRevision`/`VerifiedUtc` (nullable; the latest staff verification, current only while `VerifiedRevision = Revision`; corrections never write them).
+
+- `GameObservationEntity` *(staff review)* - one row per observation in `GameObservations` (FK to `GameSessions`, cascade delete): `OperationId` (client-generated per submission; unique per game), `AuthorName` (max 80, self-declared), `Text` (max 4000), `CreatedUtc` (read back as UTC). Insert-only.
 
 ### Repositories
 
@@ -39,7 +41,9 @@ Introduced in **V2.1**.
 
 - `GameSessionRepository` *(M4A)* - `AddAsync`, `GetByIdAsync`, `UpdateAsync` (overwrites the details and `UpdatedUtc`, never `Id`/`CreatedUtc`; returns `NotFound` for an unknown id; M4B: writes only while `FormatLocked` still matches the caller's value, otherwise `Conflict`), and `ListAsync` (newest `GameDate`, then newest `CreatedUtc`; page size clamped to `1..100`).
 
-- `GameCheckpointRepository` *(M4B)* - `ListAsync` (game order), `GetAsync`, `GetAtAsync`, `AddAsync`, and `UpdateAsync`. Each write runs in one transaction that first claims the session row with `UPDATE ... SET FormatLocked = 1 WHERE Id =  AND <format = the validated format>`. No match means `FormatChanged` (nothing written), so a checkpoint never commits under a format it was not validated against. A unique-index violation (SQL Server 2601/2627, SQLite 2067/1555) becomes `MomentOccupied`.
+- `GameCheckpointRepository` *(M4B)* - `ListAsync` (game order), `GetAsync`, `GetAtAsync`, `AddAsync`, and `UpdateAsync`. Each write runs in one transaction that first claims the session row with `UPDATE ... SET FormatLocked = 1 WHERE Id =  AND <format = the validated format>`. No match means `FormatChanged` (nothing written), so a checkpoint never commits under a format it was not validated against. A unique-index violation (SQL Server 2601/2627, SQLite 2067/1555) becomes `MomentOccupied`. *(Staff review)* `UpdateAsync` writes only when the stored `Revision` is the one the correction was made from (`RevisionChanged` otherwise, also via the concurrency token). `VerifyAsync` is one conditional `UPDATE ... WHERE Revision = @checked` (`RevisionChanged` when it no longer matches); it does not claim the session row.
+
+- `GameObservationRepository` *(staff review)* - `ListAsync` (oldest first), `GetByOperationAsync`, and `AddAsync`, which returns `OperationExists` when the unique `(GameSessionId, OperationId)` index rejects the insert (so concurrent retries store one row). No update or delete.
 
 ### Migrations
 
@@ -47,6 +51,7 @@ Introduced in **V2.1**.
 - `20260505154155_AddSeasonAndLocationToAnalysisRecord` � adds `Season` and `Location` columns to `Analyses`
 - `20261120171329_AddGameSessions` - creates the `GameSessions` table and its indexes; `Analyses` is untouched
 - `20261120191818_AddGameCheckpoints` - creates `GameCheckpoints` with its unique moment index, and adds `GameSessions.PeriodEndCaptureEnabled` (default `1` for existing games, hand-edited from the generated `false`) and `GameSessions.FormatLocked` (default `0`)
+- `20261202190816_AddStaffReview` - adds `GameCheckpoints.Revision` (default `1` for existing checkpoints, hand-edited from the generated `0`), `VerifiedRevision`, and `VerifiedUtc` (nullable, so existing checkpoints read as not verified), and creates `GameObservations` (with a unique index on `GameSessionId, OperationId`)
 
 To add a migration:
 

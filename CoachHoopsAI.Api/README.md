@@ -88,9 +88,9 @@ populated from what was actually submitted/used for that analysis (`season`/
 | `GET` | `/api/game-sessions/{sessionId}/checkpoints` | `200`, in game order (period, then clock descending); `404` for an unknown game |
 | `GET` | `/api/game-sessions/{sessionId}/checkpoints/{checkpointId}` | `200` or `404` |
 | `POST` | `/api/game-sessions/{sessionId}/checkpoints` | `201` + `Location`; `200` with the existing checkpoint when equal data is already saved there (safe retry); `409` + `existingCheckpoint` when different data holds the moment; `409` for `PeriodEnd` with period-end capture off; `400`; `404` |
-| `PUT` | `/api/game-sessions/{sessionId}/checkpoints/{checkpointId}` | explicit correction (may move to a free moment); `200`, `400`, `404`, or `409` |
+| `PUT` | `/api/game-sessions/{sessionId}/checkpoints/{checkpointId}` | explicit correction (may move to a free moment); body includes the required `revision` the client opened. `200`, `400`, `404`, or `409` (`existingCheckpoint` for an occupied moment; `currentCheckpoint` when the checkpoint was corrected after `revision` - nothing is written) |
 
-- `GameCheckpointRequestValidator` (also used for corrections) reuses `GameTimingDtoValidator` and `CheckpointTeamStatsDtoValidator`, which applies the `TeamStatsDtoValidator` rules to nullable counts. It also checks that box-score points agree with the authoritative score. `CreateGameCheckpointRequestValidator` adds `source` (`Manual`/`PeriodEnd`), and `PeriodEnd` requires the clock at 0.
+- `GameCheckpointRequestValidator` (also used for corrections) reuses `GameTimingDtoValidator` and `CheckpointTeamStatsDtoValidator`, which applies the `TeamStatsDtoValidator` rules to nullable counts. It also checks that box-score points agree with the authoritative score. `CreateGameCheckpointRequestValidator` adds `source` (`Manual`/`PeriodEnd`), and `PeriodEnd` requires the clock at 0. `CorrectGameCheckpointRequestValidator` (staff review) adds the required `revision` (>= 1).
 - Whether the clock fits the game's own format is checked by `GameCheckpointService` and returned as `400` keyed `Timing`.
 - Conflicts with stored data return `409` `ProblemDetails`.
 
@@ -104,6 +104,18 @@ populated from what was actually submitted/used for that analysis (`season`/
 | `GET` | `/api/game-sessions/{sessionId}/review/comparison?first=&second=` | `200`: the comparison in game order, whichever id comes first; `400` when an id is missing or both are the same; `404` for an unknown game or a checkpoint not in it |
 
 Inconsistent recorded data (a decreasing score or count) is a `200` with the affected figures withheld and flagged, not an error.
+
+*(Staff review)* The review response also has a `verification` summary, and every checkpoint response (`GameCheckpointResponse`) has `revision` and `verification` (`NotVerified`/`Verified`/`ChangedSinceVerified`).
+
+### Staff review *(after M4C)*
+
+`CheckpointVerificationController` and `GameObservationsController`. Staff Review is a local prototype with no authentication or team roles: a verification records no person, and an observation's `authorName` is self-declared (`authorVerified` is always `false`). Verification covers checkpoint data only. See `Docs/ADR-0008-staff-review.md`.
+
+| Method | Route | Result |
+|--------|-------|--------|
+| `PUT` | `/api/game-sessions/{sessionId}/checkpoints/{checkpointId}/verification` | body `{ "revision": n }`. `200` with the checkpoint (also when already verified); `409` with `currentCheckpoint` when it was corrected after revision `n` (nothing is verified); `400` for a missing/non-positive revision; `404` for an unknown game or checkpoint |
+| `GET` | `/api/game-sessions/{sessionId}/observations` | `200`, oldest first; `404` for an unknown game |
+| `POST` | `/api/game-sessions/{sessionId}/observations` | body `{ operationId, authorName, text }` (`operationId`: client-generated per submission, repeated only to retry it). `201` with the new observation; `200` with the original for a retry (same id and content); `409` with `existingObservation` for the same id with other content; `400` for invalid input; `404` for an unknown game. Append-only - no `PUT`/`DELETE` |
 
 ---
 

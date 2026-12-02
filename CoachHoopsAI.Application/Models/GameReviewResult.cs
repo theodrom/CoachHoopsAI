@@ -1,11 +1,17 @@
+using CoachHoopsAI.Domain.GameCheckpoints;
 using CoachHoopsAI.Domain.GameReview;
 using CoachHoopsAI.Domain.GameSessions;
 
 namespace CoachHoopsAI.Application.Models
 {
-    // M4C: a game and its checkpoint timeline (in game order).
+    // M4C: a game and its checkpoint timeline (in game order). Staff review: plus how
+    // much of the recorded data staff have verified (each timeline checkpoint carries
+    // its own verification status).
     public sealed record GameReviewResult(GameSession Session, IReadOnlyList<ReviewTimelineEntry> Timeline)
     {
+        public CheckpointVerificationSummary Verification { get; } =
+            CheckpointVerificationSummary.Of(Timeline.Select(t => t.Checkpoint));
+
         // A comparison needs two saved checkpoints.
         public bool CanCompare => Timeline.Count >= 2;
     }

@@ -63,10 +63,22 @@ FluentValidation validators.
 - `GameReviewMappings` (M4C): the acceptance comparison in seconds, points, and
   margins; null points and the listed side for a decreasing score; interval
   counts and percentages with their statuses; the timeline with equal elapsed
-  times for end of Q2 and start of Q3.
+  times for end of Q2 and start of Q3; a review without checkpoints.
 - `GameReviewController` (M4C): `404` for an unknown game; `200` for a review and
   a comparison; `400` for a missing id (without calling the service) or the
   same checkpoint twice; `404` for an unknown game or checkpoint.
+- Staff review (`StaffReviewControllerTests`, `StaffReviewValidatorTests`, and
+  `GameReviewMappingsTests`): verification `200` (verified or already verified),
+  `409` with `currentCheckpoint` for a stale revision, `404`, `400` for a
+  missing/non-positive revision without calling the service; corrections pass
+  `revision` through, return `409` with `currentCheckpoint` for a
+  `RevisionConflict`, and `400` without a revision; observations `201` with
+  `authorVerified: false` and the `operationId`, `200` with the original for a
+  retry, `409` with `existingObservation` for a reused id, `404`, `400` (including
+  a missing or empty `operationId`) without storing, listing in order;
+  the observation length limits on trimmed values; the review's verification
+  summary, each checkpoint's `revision`/`verification`, and a comparison's endpoint
+  statuses.
 
 ## Testing boundary
 

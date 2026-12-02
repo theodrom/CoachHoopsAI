@@ -326,7 +326,7 @@ public class GameCheckpointServiceTests
         var created = (await _sut.SaveAsync(id, Entry(2, 0, 30, 28), CheckpointSource.PeriodEnd)).Checkpoint!;
 
         var correctedEntry = Entry(2, 0, 31, 28) with { AwayStats = new CheckpointTeamStats { PersonalFouls = 10 } };
-        var result = await _sut.CorrectAsync(id, created.Id, correctedEntry);
+        var result = await _sut.CorrectAsync(id, created.Id, 1, correctedEntry);
 
         Assert.Equal(CheckpointSaveStatus.Corrected, result.Status);
         var stored = Assert.Single(_checkpoints.Store);
@@ -344,7 +344,7 @@ public class GameCheckpointServiceTests
         var id = NewSession();
         var created = (await _sut.SaveAsync(id, Entry(3, 4, 44, 44), CheckpointSource.Manual)).Checkpoint!;
 
-        var result = await _sut.CorrectAsync(id, created.Id, Entry(3, 4, 44, 44));
+        var result = await _sut.CorrectAsync(id, created.Id, 1, Entry(3, 4, 44, 44));
 
         Assert.Equal(CheckpointSaveStatus.Unchanged, result.Status);
         Assert.Null(Assert.Single(_checkpoints.Store).CorrectedUtc);
@@ -356,7 +356,7 @@ public class GameCheckpointServiceTests
         var id = NewSession();
         var created = (await _sut.SaveAsync(id, Entry(3, 4, 44, 44), CheckpointSource.Manual)).Checkpoint!;
 
-        var result = await _sut.CorrectAsync(id, created.Id, Entry(3, 3, 44, 44, seconds: 30));
+        var result = await _sut.CorrectAsync(id, created.Id, 1, Entry(3, 3, 44, 44, seconds: 30));
 
         Assert.Equal(CheckpointSaveStatus.Corrected, result.Status);
         Assert.Equal(new TimeSpan(0, 3, 30), Assert.Single(_checkpoints.Store).Entry.Timing.ClockRemaining);
@@ -369,7 +369,7 @@ public class GameCheckpointServiceTests
         var q3At6 = (await _sut.SaveAsync(id, Entry(3, 6, 40, 30), CheckpointSource.Manual)).Checkpoint!;
         var q3At4 = (await _sut.SaveAsync(id, Entry(3, 4, 44, 44), CheckpointSource.Manual)).Checkpoint!;
 
-        var result = await _sut.CorrectAsync(id, q3At4.Id, Entry(3, 6, 44, 44));
+        var result = await _sut.CorrectAsync(id, q3At4.Id, 1, Entry(3, 6, 44, 44));
 
         Assert.Equal(CheckpointSaveStatus.MomentOccupied, result.Status);
         Assert.Equal(q3At6.Id, result.Checkpoint!.Id);
@@ -382,8 +382,8 @@ public class GameCheckpointServiceTests
         var id = NewSession();
         var created = (await _sut.SaveAsync(id, Entry(2, 0, 30, 28), CheckpointSource.PeriodEnd)).Checkpoint!;
 
-        var offZero = await _sut.CorrectAsync(id, created.Id, Entry(2, 1, 30, 28));
-        var otherPeriod = await _sut.CorrectAsync(id, created.Id, Entry(3, 0, 30, 28));
+        var offZero = await _sut.CorrectAsync(id, created.Id, 1, Entry(2, 1, 30, 28));
+        var otherPeriod = await _sut.CorrectAsync(id, created.Id, 1, Entry(3, 0, 30, 28));
 
         Assert.Equal(CheckpointSaveStatus.InvalidTiming, offZero.Status);
         Assert.Equal(CheckpointSaveStatus.Corrected, otherPeriod.Status);
@@ -396,7 +396,7 @@ public class GameCheckpointServiceTests
         var id = NewSession();
         var created = (await _sut.SaveAsync(id, Entry(5, 3, 80, 80), CheckpointSource.Manual)).Checkpoint!;
 
-        var result = await _sut.CorrectAsync(id, created.Id, Entry(5, 7, 80, 80)); // OT is 5 minutes
+        var result = await _sut.CorrectAsync(id, created.Id, 1, Entry(5, 7, 80, 80)); // OT is 5 minutes
 
         Assert.Equal(CheckpointSaveStatus.InvalidTiming, result.Status);
     }
@@ -406,7 +406,7 @@ public class GameCheckpointServiceTests
     {
         var id = NewSession();
 
-        var result = await _sut.CorrectAsync(id, Guid.NewGuid(), Entry(1, 5, 0, 0));
+        var result = await _sut.CorrectAsync(id, Guid.NewGuid(), 1, Entry(1, 5, 0, 0));
 
         Assert.Equal(CheckpointSaveStatus.CheckpointNotFound, result.Status);
     }
@@ -418,7 +418,7 @@ public class GameCheckpointServiceTests
         var other = NewSession();
         var created = (await _sut.SaveAsync(other, Entry(1, 5, 2, 0), CheckpointSource.Manual)).Checkpoint!;
 
-        var result = await _sut.CorrectAsync(mine, created.Id, Entry(1, 5, 4, 0));
+        var result = await _sut.CorrectAsync(mine, created.Id, 1, Entry(1, 5, 4, 0));
 
         Assert.Equal(CheckpointSaveStatus.CheckpointNotFound, result.Status);
     }

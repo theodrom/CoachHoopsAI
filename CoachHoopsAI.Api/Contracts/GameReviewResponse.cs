@@ -10,6 +10,24 @@ namespace CoachHoopsAI.Api.Contracts
 
         // A comparison needs two saved checkpoints.
         public bool CanCompare { get; set; }
+
+        // Staff review: how much of the recorded data has been verified. Each
+        // timeline checkpoint carries its own status.
+        public VerificationSummaryResponse Verification { get; set; } = new();
+    }
+
+    public class VerificationSummaryResponse
+    {
+        public int Total { get; set; }
+        public int Verified { get; set; }
+        public int NotVerified { get; set; }
+        public int ChangedSinceVerified { get; set; }
+
+        // NotVerified + ChangedSinceVerified.
+        public int NeedsVerification { get; set; }
+
+        // False for a game without checkpoints.
+        public bool AllVerified { get; set; }
     }
 
     public class ReviewTimelineEntryResponse

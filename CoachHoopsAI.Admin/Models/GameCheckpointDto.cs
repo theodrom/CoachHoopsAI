@@ -19,6 +19,30 @@ public sealed class GameCheckpointDto
 
     public DateTime CreatedUtc { get; init; }
     public DateTime? CorrectedUtc { get; init; }
+
+    /// <summary>Version of the recorded data; sent back when verifying it.</summary>
+    public int Revision { get; init; }
+
+    public CheckpointVerificationDto Verification { get; init; } = new();
+}
+
+/// <summary>
+/// Staff verification status as computed by the API. Distinct from a "PeriodEnd"
+/// <see cref="GameCheckpointDto.Source"/>, which is only how the checkpoint was captured.
+/// </summary>
+public sealed class CheckpointVerificationDto
+{
+    public const string NotVerified = "NotVerified";
+    public const string Verified = "Verified";
+    public const string ChangedSinceVerified = "ChangedSinceVerified";
+
+    /// <summary>"NotVerified", "Verified", or "ChangedSinceVerified".</summary>
+    public string Status { get; init; } = NotVerified;
+
+    public int? VerifiedRevision { get; init; }
+    public DateTime? VerifiedUtc { get; init; }
+
+    public bool IsVerified => Status == Verified;
 }
 
 /// <summary>
@@ -84,4 +108,10 @@ public sealed class GameCheckpointRequestDto
     public CheckpointTeamStatsDto? HomeStats { get; init; }
     public CheckpointTeamStatsDto? AwayStats { get; init; }
     public string? Source { get; init; }
+
+    /// <summary>
+    /// Correction (PUT) only: the revision of the checkpoint that was opened for editing.
+    /// The API refuses the correction (409 with the current checkpoint) if it has changed.
+    /// </summary>
+    public int? Revision { get; init; }
 }

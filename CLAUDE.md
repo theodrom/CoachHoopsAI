@@ -26,13 +26,18 @@ Repository-specific instructions for AI-assisted development on CoachHoopsAI.
   run), because xUnit reports a skipped theory once instead of per data row.
   537 + 12 = 549; the 544 total of a skipped run is not a missing-test signal.
   See `Docs/09-testing.md`.
+- Staff review (first slice after M4C, ADR-0008) is implemented and hardened
+  (stale-correction conflicts, observation retries), uncommitted as of
+  2026-12-02. Snapshot then: 638 passing test cases with
+  `COACHHOOPSAI_TEST_SQLSERVER` set; without it, 615 passed + 13 skipped (the 13
+  skipped methods expand to 23 SQL Server cases; 615 + 23 = 638).
 - Five test projects, no mocking framework, hand-written fakes only:
   - `CoachHoopsAI.Domain.Tests` - `StatRulesEngine` rules/boundaries,
     `GameFormat`/`GameTiming`, the M2 calculated-metrics calculators
     (`CalculatedMetricsCalculator`, `GameCalculatedMetricsCalculator`),
     checkpoint rules (M4B), and `GameReviewCalculator` (M4C).
-  - `CoachHoopsAI.Application.Tests` - `GameAnalysisService`/`AnalysisHistoryService` orchestration and persisted-record building, plus the session, checkpoint, and review services, via hand-written fakes.
-  - `CoachHoopsAI.Api.Tests` - request/response mapping (`AnalyzeGameMappings`, session, checkpoint, and review mappings), FluentValidation validators, and (M4B/M4C) controller outcome-to-status mapping with fake services.
+  - `CoachHoopsAI.Application.Tests` - `GameAnalysisService`/`AnalysisHistoryService` orchestration and persisted-record building, plus the session, checkpoint, review, and observation services, via hand-written fakes.
+  - `CoachHoopsAI.Api.Tests` - request/response mapping (`AnalyzeGameMappings`, session, checkpoint, and review mappings), FluentValidation validators, and (M4B/M4C onwards) controller outcome-to-status mapping with fake services.
   - `CoachHoopsAI.Infrastructure.Tests` - the internal-identifier leak filter and `ModelName` on `OpenAiSuggestionClientHttp`, against a faked HTTP transport - **no real OpenAI calls**.
   - `CoachHoopsAI.Persistence.Tests` - `GameSessionRepository`,
     `GameCheckpointRepository`, and their EF mapping against **in-memory
@@ -212,6 +217,8 @@ facts derived from raw stats, never rounded internally, never folded into
     corrections, and the format lock. See "Milestone 4B" below.
   - **M4C (complete)** - read-only game review: score timeline and two-checkpoint
     comparison. See "Milestone 4C" below.
+  - **Staff review (first slice)** - per-revision checkpoint verification and
+    append-only observations on Game review. See "Staff review" below.
 - **M5** - LLM/Admin integration built on the above.
 
 ## Next steps (M3)
@@ -653,7 +660,8 @@ Full detail is in `Docs/ADR-0006-game-checkpoints.md`, `Docs/02-api-contracts.md
   - whole-second clock only
   - no rising-score check when saving checkpoints (the M4C review flags
     decreases instead)
-  - last-write-wins corrections
+  - last-write-wins corrections (superseded by Staff review: a correction now
+    names its revision, and a stale one is a `409`)
   - checkpoints are not linked to analyses
 
 ## Milestone 4C - implemented architecture
@@ -693,6 +701,59 @@ Full detail is in `Docs/ADR-0007-game-review.md`, `Docs/02-api-contracts.md`
 - The opt-in SQL Server test harness (`SqlServerTestDatabase`) uses a 60s connect
   timeout and `PoolBlockingPeriod.NeverBlock`. A ~15s login stall on the dev server
   had cascaded into all 12 cases failing at once. Do not revert to the defaults.
+
+## Staff review (first slice after M4C) - implemented architecture
+
+Full detail is in `Docs/ADR-0008-staff-review.md` and `Docs/02-api-contracts.md`
+("Staff review").
+
+- **Verification is per checkpoint revision, and its status is derived, never
+  stored.** `GameCheckpoint.Revision` starts at 1, and every correction that
+  changes the entry increments it (`Corrected(...)`). A verification stores the
+  revision it checked (`VerifiedRevision`/`VerifiedUtc`), and the status is
+  `NotVerified`, `Verified`, or `ChangedSinceVerified`. A correction never
+  clears anything, so do not add "reset verification on correction" logic. The
+  revision comparison already does it, and race-free.
+- Verify sends the revision the client displayed
+  (`PUT .../checkpoints/{id}/verification`); a stale revision is `409` with
+  `currentCheckpoint`. The repository write is one conditional
+  `UPDATE ... WHERE Revision = @checked`. **Do not drop that predicate**: the SQL
+  Server negative control showed the RCSI-on race test fails without it, because
+  the service's pre-check reads the old committed revision.
+- **A correction names the revision the coach opened** (`PUT
+  .../checkpoints/{id}` requires `revision`). If it is no longer current, nothing
+  is written: `409` with `currentCheckpoint` (`CheckpointSaveStatus.RevisionConflict`).
+  A lost write race (`RevisionChanged`, from the repository check + `Revision`
+  concurrency token) is re-read and reported the same way. **Never replay a stale
+  correction.** Only exception, also writing nothing: if the current data already
+  equals the entry, it is `Unchanged` (safe retry). Admin keeps the coach's input and
+  three-way merges opened / recorded now / draft per field (`CheckpointMerge`):
+  untouched -> recorded, only theirs -> theirs, same change -> kept, different
+  changes -> explicit choice required. The moment is one field. The merged draft
+  is loaded into the form on the recorded revision and saved only via Save
+  correction (normal validation); a further change before that is a fresh
+  conflict against the draft.
+- **Observations are retry-safe via a client-generated `operationId`**, unique per
+  game in the DB. Same id + same content -> `200` with the original; same id +
+  different content -> `409` with `existingObservation`; a new id is a new
+  observation even with identical text. Admin reuses the id only to retry a
+  submission whose outcome was unknown.
+- **Staff verification is distinct from period-end confirmation.** "Confirm end
+  of Q*n*" is a capture action (`Source = PeriodEnd`); it never verifies. The UI
+  uses "Verify"/"Verified" for staff checking.
+- Observations (`GameObservations` table) are **append-only** (no edit/delete) and
+  their `AuthorName` is **self-declared**: the API returns `authorVerified: false`
+  and Admin shows "name not verified". Verifications record **no person**. Do not
+  present a typed name as a verified identity; authenticated attribution waits on
+  a staff-identity decision (open).
+- Migration `20261202190816_AddStaffReview`: `Revision` default hand-edited to `1`
+  (existing checkpoints = revision 1, not verified), nullable verification
+  columns, `GameObservations` (with `OperationId` and its unique index).
+- Staff Review is a **local prototype**. Verification covers checkpoint data
+  only (moment, scores, box score). Sign-in and team roles are a separate
+  implementation; keep the "name not verified" label until then.
+- Not in this slice: AI summaries, questionnaires, priority approval, practice
+  planning, pre-game follow-up; no bulk "verify all" (deliberate).
 
 ## Decisions that must survive a fresh conversation
 

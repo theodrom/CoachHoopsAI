@@ -211,6 +211,7 @@ public sealed class GameCheckpointRepositoryTests : IDisposable
             CorrectedUtc = correctedUtc,
             Source = CheckpointSource.Manual,              // ignored: the source never changes
             CreatedUtc = correctedUtc,                     // ignored as well
+            Revision = original.Revision + 1,              // a correction is the next revision
             Entry = original.Entry with { HomeScore = 31, AwayStats = new CheckpointTeamStats { PersonalFouls = 10 } }
         };
 
@@ -234,7 +235,7 @@ public sealed class GameCheckpointRepositoryTests : IDisposable
         await Checkpoints().AddAsync(q3At6, Fiba);
         await Checkpoints().AddAsync(q3At4, Fiba);
 
-        var moved = q3At4 with { Entry = q3At4.Entry with { Timing = q3At6.Entry.Timing } };
+        var moved = q3At4.Corrected(q3At4.Entry with { Timing = q3At6.Entry.Timing }, DateTime.UtcNow);
 
         Assert.Equal(CheckpointWriteStatus.MomentOccupied, await Checkpoints().UpdateAsync(moved, Fiba));
         Assert.Equal(TimeSpan.FromMinutes(4), (await Checkpoints().GetAsync(session.Id, q3At4.Id))!.Entry.Timing.ClockRemaining);

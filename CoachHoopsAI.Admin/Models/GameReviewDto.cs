@@ -6,6 +6,19 @@ public sealed class GameReviewDto
     public GameSessionDto Game { get; init; } = new();
     public List<ReviewTimelineEntryDto> Timeline { get; init; } = new();
     public bool CanCompare { get; init; }
+
+    public VerificationSummaryDto Verification { get; init; } = new();
+}
+
+/// <summary>Mirrors <c>VerificationSummaryResponse</c>: staff verification across the game's checkpoints.</summary>
+public sealed class VerificationSummaryDto
+{
+    public int Total { get; init; }
+    public int Verified { get; init; }
+    public int NotVerified { get; init; }
+    public int ChangedSinceVerified { get; init; }
+    public int NeedsVerification { get; init; }
+    public bool AllVerified { get; init; }
 }
 
 public sealed class ReviewTimelineEntryDto

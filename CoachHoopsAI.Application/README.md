@@ -36,6 +36,9 @@ It coordinates rule evaluation, diagnostics calculation, rules profile resolutio
   - It applies the period-end rules: capture must be enabled and the clock at 0:00.
   - An equal entry at an occupied moment is `AlreadySaved`, a different one `MomentOccupied`.
   - It passes the validated format to the repository and re-validates when the repository reports `FormatChanged`.
+  - *(Staff review)* A correction that changes the entry becomes the next revision (`GameCheckpoint.Corrected`), so an earlier verification is no longer current. `CorrectAsync(session, checkpoint, revision, entry)` corrects only from the revision the coach opened: if the checkpoint is at another revision it writes nothing and returns `RevisionConflict` with the current checkpoint (or `Unchanged` when the current data already equals the entry). A `RevisionChanged` write (another correction committed first) is re-read and reported the same way - a stale correction is never replayed. `VerifyAsync(session, checkpoint, revision)` verifies only that revision while it is current: `Verified`, `AlreadyVerified`, or `RevisionChanged` with the current checkpoint. Separate from period-end confirmation.
+
+- GameObservationService *(staff review)* - lists a game's observations oldest first and appends new ones (trimmed author and text, new `Id`, `CreatedUtc`). Never edits existing ones. `AddAsync(session, operationId, author, text)` is retry-safe: `Added`; `AlreadyAdded` with the original when the `operationId` is already stored with the same content (also when a concurrent attempt wins the unique index); `OperationIdReused` with the existing one for different content; `SessionNotFound`.
 
 ### Rules
 
@@ -65,7 +68,8 @@ It coordinates rule evaluation, diagnostics calculation, rules profile resolutio
 - IGameCheckpointService *(M4B)*
 - IGameCheckpointRepository *(M4B)* - implemented by `CoachHoopsAI.Persistence` (`GameCheckpointRepository`). Writes commit only under the format the caller validated against, and lock it.
 - Result types *(M4B)*: `GameSessionUpdateResult`/`GameSessionUpdateStatus`/`GameSessionWriteStatus` and `CheckpointSaveResult`/`CheckpointSaveStatus`/`CheckpointWriteStatus`
-- IGameReviewService *(M4C)* and its result types `GameReviewResult` and `CheckpointComparisonResult`/`CheckpointComparisonStatus`
+- IGameReviewService *(M4C)* and its result types `GameReviewResult` and `CheckpointComparisonResult`/`CheckpointComparisonStatus`. *(Staff review)* `GameReviewResult.Verification` is the game's `CheckpointVerificationSummary`.
+- *(Staff review)* `IGameCheckpointService.VerifyAsync` / `IGameCheckpointRepository.VerifyAsync` with `CheckpointVerifyResult`/`CheckpointVerifyStatus`/`CheckpointVerifyWriteStatus`; `CheckpointWriteStatus.RevisionChanged`; `CheckpointSaveStatus.RevisionConflict`; `ObservationAddResult`/`ObservationAddStatus`/`ObservationWriteStatus`; `IGameObservationService` and `IGameObservationRepository` (implemented by `GameObservationRepository`)
 
 ---
 

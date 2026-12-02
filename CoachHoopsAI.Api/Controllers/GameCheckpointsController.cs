@@ -14,7 +14,7 @@ namespace CoachHoopsAI.Api.Controllers
     public class GameCheckpointsController(
         IGameCheckpointService checkpointService,
         IValidator<CreateGameCheckpointRequest> createValidator,
-        IValidator<GameCheckpointRequest> correctionValidator) : ControllerBase
+        IValidator<CorrectGameCheckpointRequest> correctionValidator) : ControllerBase
     {
         // Game order: period, then clock remaining descending.
         [HttpGet]
@@ -54,15 +54,17 @@ namespace CoachHoopsAI.Api.Controllers
         }
 
         // Explicit correction: a full replacement of the entry (it may move the
-        // checkpoint to another free moment). Source and CreatedUtc are kept.
+        // checkpoint to another free moment). Source and CreatedUtc are kept. The
+        // request names the revision it was made from; 409 with currentCheckpoint
+        // when another correction has changed the checkpoint since.
         [HttpPut("{checkpointId:guid}")]
-        public async Task<ActionResult<GameCheckpointResponse>> Correct(Guid sessionId, Guid checkpointId, [FromBody] GameCheckpointRequest request)
+        public async Task<ActionResult<GameCheckpointResponse>> Correct(Guid sessionId, Guid checkpointId, [FromBody] CorrectGameCheckpointRequest request)
         {
             var results = await correctionValidator.ValidateAsync(request);
             if (!results.IsValid)
                 return ValidationFailure(results);
 
-            var result = await checkpointService.CorrectAsync(sessionId, checkpointId, request.ToCheckpointEntry());
+            var result = await checkpointService.CorrectAsync(sessionId, checkpointId, request.Revision!.Value, request.ToCheckpointEntry());
             return ToActionResult(result);
         }
 
@@ -81,6 +83,8 @@ namespace CoachHoopsAI.Api.Controllers
             })),
 
             CheckpointSaveStatus.MomentOccupied => MomentOccupied(result),
+
+            CheckpointSaveStatus.RevisionConflict => RevisionConflict(result),
 
             CheckpointSaveStatus.PeriodEndCaptureDisabled => ConflictProblem(
                 "Period-end capture is turned off for this game.",
@@ -101,6 +105,20 @@ namespace CoachHoopsAI.Api.Controllers
                 $"Period {existing.Timing.CurrentPeriod} at {FormatClock(existing.Timing.ClockRemainingSeconds)} already has a " +
                 "checkpoint with different data. Edit that checkpoint instead.");
             problem.Extensions["existingCheckpoint"] = existing;
+            return Conflict(problem);
+        }
+
+        // Another correction changed the checkpoint after the coach opened it. The
+        // body carries the current checkpoint so the coach can review it and decide
+        // whether to reapply their edit (with the current revision).
+        private ActionResult RevisionConflict(CheckpointSaveResult result)
+        {
+            var current = result.Checkpoint!.ToResponse();
+            var problem = Problem409(
+                "The checkpoint was changed after you opened it.",
+                $"Another correction saved revision {current.Revision} first. Nothing was saved. Review the current data, " +
+                "then reapply your correction to it or discard it.");
+            problem.Extensions["currentCheckpoint"] = current;
             return Conflict(problem);
         }
 

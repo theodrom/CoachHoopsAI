@@ -144,6 +144,11 @@ public sealed class PauseInterceptor(Func<DbCommand, bool> match, bool pauseAfte
     public static bool IsSessionDetailsUpdate(DbCommand c) =>
         c.CommandText.Contains("UPDATE [GameSessions] SET", StringComparison.Ordinal);
 
+    // SaveChanges' UPDATE of a checkpoint (a correction). The verification write is an
+    // ExecuteUpdate ("UPDATE [g] SET ..."), so it never matches.
+    public static bool IsCheckpointCorrectionUpdate(DbCommand c) =>
+        c.CommandText.Contains("UPDATE [GameCheckpoints] SET", StringComparison.Ordinal);
+
     private async Task PauseIfMatchAsync(DbCommand command)
     {
         if (match(command) && Interlocked.Exchange(ref _fired, 1) == 0)
@@ -171,6 +176,15 @@ public sealed class PauseInterceptor(Func<DbCommand, bool> match, bool pauseAfte
         DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
     {
         if (!pauseAfterExecute) await PauseIfMatchAsync(command);
+        return result;
+    }
+
+    // SaveChanges runs its UPDATEs as readers (UPDATE ... OUTPUT 1), so pausing after
+    // one needs this hook: the row is updated and locked, the transaction uncommitted.
+    public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+        DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+    {
+        if (pauseAfterExecute) await PauseIfMatchAsync(command);
         return result;
     }
 }

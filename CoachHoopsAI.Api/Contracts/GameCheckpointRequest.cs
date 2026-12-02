@@ -20,6 +20,16 @@ namespace CoachHoopsAI.Api.Contracts
         public CheckpointTeamStatsDto? AwayStats { get; set; }
     }
 
+    // Body of PUT /api/game-sessions/{sessionId}/checkpoints/{checkpointId}.
+    public class CorrectGameCheckpointRequest : GameCheckpointRequest
+    {
+        // Required: the revision of the checkpoint the coach opened and edited
+        // (GameCheckpointResponse.Revision). If the checkpoint has been corrected
+        // since, the correction is refused (409 with currentCheckpoint), never
+        // replayed onto the newer data.
+        public int? Revision { get; set; }
+    }
+
     // Body of POST /api/game-sessions/{sessionId}/checkpoints.
     public class CreateGameCheckpointRequest : GameCheckpointRequest
     {

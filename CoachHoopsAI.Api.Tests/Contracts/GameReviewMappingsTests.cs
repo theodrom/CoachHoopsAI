@@ -117,4 +117,61 @@ public class GameReviewMappingsTests
         Assert.Equal(new int?[] { null, 0 }, r.Timeline.Select(t => t.SincePreviousSeconds));
         Assert.Equal(new[] { -8, -8 }, r.Timeline.Select(t => t.MyTeamMargin));
     }
+
+    [Fact]
+    public void Review_WithoutCheckpoints_CannotCompare()
+    {
+        var session = Session();
+
+        var r = new GameReviewResult(session, GameReviewCalculator.Timeline(session.Details, Array.Empty<GameCheckpoint>())).ToResponse();
+
+        Assert.False(r.CanCompare);
+        Assert.Empty(r.Timeline);
+    }
+
+    // ---- Staff review
+
+    [Fact]
+    public void Review_MapsVerificationSummary_AndEachCheckpointsStatus()
+    {
+        var session = Session();
+        var verifiedUtc = new DateTime(2026, 12, 2, 19, 0, 0, DateTimeKind.Utc);
+        var unverified = Checkpoint(3, 6, 50, 40);
+        var verified = Checkpoint(3, 4, 52, 52).Verified(verifiedUtc);
+        var changed = Checkpoint(4, 0, 70, 70).Verified(verifiedUtc).Corrected(Checkpoint(4, 0, 70, 71).Entry, verifiedUtc.AddMinutes(1));
+
+        var r = new GameReviewResult(session, GameReviewCalculator.Timeline(session.Details, new[] { unverified, verified, changed })).ToResponse();
+
+        Assert.Equal(3, r.Verification.Total);
+        Assert.Equal(1, r.Verification.Verified);
+        Assert.Equal(1, r.Verification.NotVerified);
+        Assert.Equal(1, r.Verification.ChangedSinceVerified);
+        Assert.Equal(2, r.Verification.NeedsVerification);
+        Assert.False(r.Verification.AllVerified);
+
+        var byId = r.Timeline.ToDictionary(t => t.Checkpoint.Id, t => t.Checkpoint);
+        Assert.Equal("NotVerified", byId[unverified.Id].Verification.Status);
+        Assert.Null(byId[unverified.Id].Verification.VerifiedRevision);
+        Assert.Equal(1, byId[unverified.Id].Revision);
+
+        Assert.Equal("Verified", byId[verified.Id].Verification.Status);
+        Assert.Equal(1, byId[verified.Id].Verification.VerifiedRevision);
+        Assert.Equal(verifiedUtc, byId[verified.Id].Verification.VerifiedUtc);
+
+        Assert.Equal("ChangedSinceVerified", byId[changed.Id].Verification.Status);
+        Assert.Equal(2, byId[changed.Id].Revision);
+        Assert.Equal(1, byId[changed.Id].Verification.VerifiedRevision);
+    }
+
+    [Fact]
+    public void Comparison_CarriesEachEndpointsVerificationStatus()
+    {
+        var from = Checkpoint(3, 6, 50, 40).Verified(DateTime.UtcNow);
+        var to = Checkpoint(3, 4, 52, 52);
+
+        var r = GameReviewCalculator.Compare(Session().Details, from, to).ToResponse();
+
+        Assert.Equal("Verified", r.From.Verification.Status);
+        Assert.Equal("NotVerified", r.To.Verification.Status);
+    }
 }

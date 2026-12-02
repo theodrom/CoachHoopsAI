@@ -119,3 +119,22 @@ Validation enforces:
 - invariant protection
 
 It does not enforce basketball correctness.
+
+## Staff review (`CheckpointVerificationRequest`, `CorrectGameCheckpointRequest`, `GameObservationRequest`)
+
+- `CheckpointVerificationRequestValidator`: `Revision` is required and `>= 1`
+  (`400`, keyed `Revision`). Whether it is still the current revision is decided by
+  `GameCheckpointService.VerifyAsync` against the stored checkpoint, and a stale
+  revision is a `409`, not a validation error.
+- `CorrectGameCheckpointRequestValidator` (checkpoint `PUT`): every
+  `GameCheckpointRequestValidator` rule, plus `Revision` required and `>= 1`
+  (`400`, keyed `Revision`). A stale revision is decided by
+  `GameCheckpointService.CorrectAsync` (`409` with `currentCheckpoint`), before
+  the timing and moment checks.
+- `GameObservationRequestValidator`: `OperationId` is required and not the empty
+  GUID (`400`, keyed `OperationId`). Whether it was used before is decided by
+  `GameObservationService.AddAsync` (a retry is `200`, a reuse for other content
+  `409`). `AuthorName` and `Text` are required and may
+  not be whitespace only; after trimming, `AuthorName` is at most 80 characters and
+  `Text` at most 4000 (the stored values are trimmed). The author name is not
+  checked against any identity - there is none yet.

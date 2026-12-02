@@ -132,10 +132,20 @@ namespace CoachHoopsAI.Persistence.Migrations
                     b.Property<int>("Period")
                         .HasColumnType("int");
 
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
                     b.Property<string>("Source")
                         .IsRequired()
                         .HasMaxLength(16)
                         .HasColumnType("nvarchar(16)");
+
+                    b.Property<int?>("VerifiedRevision")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("VerifiedUtc")
+                        .HasColumnType("datetime2");
 
                     b.ComplexProperty<Dictionary<string, object>>("AwayStats", "CoachHoopsAI.Persistence.Entities.GameCheckpointEntity.AwayStats#CheckpointStatsColumns", b1 =>
                         {
@@ -239,6 +249,41 @@ namespace CoachHoopsAI.Persistence.Migrations
                     b.ToTable("GameCheckpoints", (string)null);
                 });
 
+            modelBuilder.Entity("CoachHoopsAI.Persistence.Entities.GameObservationEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AuthorName")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("GameSessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GameSessionId", "CreatedUtc");
+
+                    b.HasIndex("GameSessionId", "OperationId")
+                        .IsUnique();
+
+                    b.ToTable("GameObservations", (string)null);
+                });
+
             modelBuilder.Entity("CoachHoopsAI.Persistence.Entities.GameSessionEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -324,6 +369,15 @@ namespace CoachHoopsAI.Persistence.Migrations
                 });
 
             modelBuilder.Entity("CoachHoopsAI.Persistence.Entities.GameCheckpointEntity", b =>
+                {
+                    b.HasOne("CoachHoopsAI.Persistence.Entities.GameSessionEntity", null)
+                        .WithMany()
+                        .HasForeignKey("GameSessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CoachHoopsAI.Persistence.Entities.GameObservationEntity", b =>
                 {
                     b.HasOne("CoachHoopsAI.Persistence.Entities.GameSessionEntity", null)
                         .WithMany()

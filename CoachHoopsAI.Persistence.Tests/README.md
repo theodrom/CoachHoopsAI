@@ -54,11 +54,35 @@ Tests for `CoachHoopsAI.Persistence`: the game-session (M4A) and game-checkpoint
 
   The race tests run with `READ_COMMITTED_SNAPSHOT` both off (SQL Server's
   default) and on (as in the development database).
+- `StaffReviewRepositoryTests` *(staff review, SQLite)*: revision 1 and not verified
+  on save; a verification persists (UTC); a stale or foreign verification writes
+  nothing; a correction after verification reads back `ChangedSinceVerified` and
+  can be re-verified; a correction from a stale revision writes nothing (through
+  the service: a `RevisionConflict`, then an explicit reapply on revision 2 saves
+  revision 3); two differing observations coexist and survive a fresh context,
+  oldest first; an observation retry returns the original, identical text under
+  a new operation id is stored twice, the unique index rejects a second row for
+  one game and operation id, and the same id in two games is allowed.
+- `SqlServer/StaffReviewSqlServerTests` *(staff review, opt-in)*:
+  - a correction in flight makes a verification of the old revision wait, then
+    verify nothing
+  - a verification committing between a correction's read and write leaves the
+    checkpoint `ChangedSinceVerified`
+  - 20 unforced verify-vs-correct races never leave the checkpoint `Verified`
+  - 20 races of two corrections from revision 1: exactly one is saved, the other
+    is a `RevisionConflict` with the winner's data (never replayed)
+  - 20 races of two attempts of one observation submission: one row, both get it
+  - the `AddStaffReview` migration on M4C data: revision 1, not verified, the
+    acceptance comparison still works, and verify/observations work afterwards
 
-  Counting: these are 7 test methods (2 facts and 5 theories with 2 rows each),
-  so 12 cases when they run. When skipped, xUnit reports each theory once, which
-  is why this project shows "28 passed, 7 skipped" without SQL Server and "40
-  passed" with it. Both runs contain the same tests.
+  The three race tests run under both `READ_COMMITTED_SNAPSHOT` settings.
+  `PauseInterceptor` gained a reader-executed hook, because SaveChanges runs its
+  `UPDATE` as a reader (`OUTPUT 1`).
+
+  Counting: the SQL Server tests are 13 test methods (3 facts and 10 theories with 2
+  rows each), so 23 cases when they run. When skipped, xUnit reports each theory
+  once, which is why this project shows "41 passed, 13 skipped" without SQL Server
+  and "64 passed" with it. Both runs contain the same tests.
 
 ## Testing boundary
 
@@ -80,7 +104,7 @@ The harness connects with a 60-second connect timeout and
 development server a login to `master` occasionally took about 15 seconds while
 other test hosts started, just over SqlClient's default 15-second connect timeout.
 The pool's blocking period then rethrew that one cached error to every following
-test, failing all 12 cases at once. The longer timeout absorbs the slow login, and
+test, failing all 12 (then) SQL Server cases at once. The longer timeout absorbs the slow login, and
 `NeverBlock` keeps one failure from cascading.
 
 `Microsoft.EntityFrameworkCore.Sqlite` and `Microsoft.Data.SqlClient` come

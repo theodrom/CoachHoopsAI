@@ -112,7 +112,9 @@ format is edited once checkpoints exist?
 - Clock resolution is whole seconds (as in `GameTimingDto`). Tenths of a second
   in the last minute are not captured.
 - Checkpoint corrections are last-write-wins, like game details. There is no
-  delete, so a mistaken checkpoint can be corrected but not removed.
+  delete, so a mistaken checkpoint can be corrected but not removed. *(Superseded
+  for corrections by ADR-0008: a correction now names the revision it was made
+  from, and a stale one is a `409` with the current checkpoint.)*
 - **The format lock is permanent - an accepted limitation of this slice.** A
   coach who saves checkpoints under the wrong format cannot fix that game's
   format. They have to **create a replacement game** with the correct format and

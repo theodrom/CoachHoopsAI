@@ -73,6 +73,19 @@ namespace CoachHoopsAI.Api.Validators
         }
     }
 
+    public class CorrectGameCheckpointRequestValidator : AbstractValidator<CorrectGameCheckpointRequest>
+    {
+        public CorrectGameCheckpointRequestValidator(IValidator<GameCheckpointRequest> entryValidator)
+        {
+            Include(entryValidator);
+
+            RuleFor(x => x.Revision)
+                .Cascade(CascadeMode.Stop)
+                .NotNull().WithMessage("'Revision' must be provided: the revision of the checkpoint that was opened for correction.")
+                .GreaterThanOrEqualTo(1).WithMessage("'Revision' must be 1 or greater.");
+        }
+    }
+
     public class CreateGameCheckpointRequestValidator : AbstractValidator<CreateGameCheckpointRequest>
     {
         public CreateGameCheckpointRequestValidator(IValidator<GameCheckpointRequest> entryValidator)

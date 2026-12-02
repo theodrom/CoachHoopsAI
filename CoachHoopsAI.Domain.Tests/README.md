@@ -51,6 +51,11 @@ Unit tests for `CoachHoopsAI.Domain` - the rules engine and the `GameFormat`/`Ga
     decreased, more makes than attempts, full precision
   - the same checkpoint twice or checkpoints of different games are rejected
   - the timeline: order, gaps, margins, decrease flags, and zero or one checkpoint
+- Checkpoint verification (staff review, `CheckpointVerificationTests`): a new
+  checkpoint is revision 1 and not verified; verifying records the current
+  revision; a correction after verification is `ChangedSinceVerified` and keeps the
+  old record; re-verifying covers the new revision; a period-end checkpoint is not
+  verified by being captured; the summary counts.
 
 ## Testing boundary
 

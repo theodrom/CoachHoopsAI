@@ -30,8 +30,10 @@ public sealed class CheckpointFormModel
 
     public bool HasStats => HomeStats.HasAnyValue || AwayStats.HasAnyValue;
 
-    public GameCheckpointRequestDto ToRequest(string? source = null) => new()
+    /// <param name="revision">For a correction: the revision of the checkpoint being edited.</param>
+    public GameCheckpointRequestDto ToRequest(string? source = null, int? revision = null) => new()
     {
+        Revision = revision,
         Timing = new GameTimingDto
         {
             CurrentPeriod = Period,

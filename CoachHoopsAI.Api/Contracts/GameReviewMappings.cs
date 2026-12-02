@@ -21,7 +21,16 @@ namespace CoachHoopsAI.Api.Contracts
                     MyTeamMargin = t.MyTeamMargin,
                     ScoreDecreasedSincePrevious = t.ScoreDecreasedSincePrevious
                 }).ToList(),
-                CanCompare = review.CanCompare
+                CanCompare = review.CanCompare,
+                Verification = new VerificationSummaryResponse
+                {
+                    Total = review.Verification.Total,
+                    Verified = review.Verification.Verified,
+                    NotVerified = review.Verification.NotVerified,
+                    ChangedSinceVerified = review.Verification.ChangedSinceVerified,
+                    NeedsVerification = review.Verification.NeedsVerification,
+                    AllVerified = review.Verification.AllVerified
+                }
             };
         }
 

@@ -62,10 +62,34 @@ public class FakeGameCheckpointRepository(FakeGameSessionRepository sessions) : 
         if (Store.Any(c => c.GameSessionId == checkpoint.GameSessionId && c.Id != checkpoint.Id && c.Entry.Timing == checkpoint.Entry.Timing))
             return Task.FromResult(CheckpointWriteStatus.MomentOccupied);
 
+        // Like the EF Revision guard: only a correction of the stored revision commits.
         var stored = Store[index];
-        Store[index] = stored with { Entry = checkpoint.Entry, CorrectedUtc = checkpoint.CorrectedUtc };
+        if (stored.Revision != checkpoint.Revision - 1)
+            return Task.FromResult(CheckpointWriteStatus.RevisionChanged);
+
+        // The recorded Verification is never written by a correction.
+        Store[index] = stored with { Entry = checkpoint.Entry, CorrectedUtc = checkpoint.CorrectedUtc, Revision = checkpoint.Revision };
         Commit(checkpoint.GameSessionId, validatedFormat);
         return Task.FromResult(CheckpointWriteStatus.Written);
+    }
+
+    // Runs at the start of VerifyAsync - lets a test commit a correction between the
+    // service's read and the verification write.
+    public Action<FakeGameCheckpointRepository>? BeforeVerify { get; set; }
+
+    public Task<CheckpointVerifyWriteStatus> VerifyAsync(Guid gameSessionId, Guid checkpointId, CheckpointVerification verification)
+    {
+        BeforeVerify?.Invoke(this);
+
+        var index = Store.FindIndex(c => c.GameSessionId == gameSessionId && c.Id == checkpointId);
+        if (index < 0)
+            return Task.FromResult(CheckpointVerifyWriteStatus.CheckpointNotFound);
+
+        if (Store[index].Revision != verification.Revision)
+            return Task.FromResult(CheckpointVerifyWriteStatus.RevisionChanged);
+
+        Store[index] = Store[index] with { Verification = verification };
+        return Task.FromResult(CheckpointVerifyWriteStatus.Written);
     }
 
     private CheckpointWriteStatus Claim(Guid gameSessionId, GameFormat validatedFormat)

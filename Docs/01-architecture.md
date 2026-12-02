@@ -34,6 +34,7 @@ CoachHoopsAI follows a strict layered architecture.
 - Owns `GameSession`/`GameSessionDetails` (a tracked game: teams, explicit My-team side, date, format, optional metadata - M4A)
 - Owns `GameCheckpoint`/`CheckpointEntry`/`CheckpointRules` (the cumulative Home/Away state of a game at one moment, validated against the game's format - M4B)
 - Owns `GameReviewCalculator` (the review timeline and two-checkpoint comparison - M4C). It is pure and shared by every client through the read-only review API; Admin only formats its results.
+- Owns the staff-review rules: checkpoint revisions and the derived verification status (`GameCheckpoint.VerificationStatus`, `CheckpointVerificationSummary`), and the append-only `GameObservation` (ADR-0008).
 - No infrastructure or configuration binding
 
 ### Infrastructure

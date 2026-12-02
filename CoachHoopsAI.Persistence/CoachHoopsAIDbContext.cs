@@ -10,6 +10,7 @@ namespace CoachHoopsAI.Persistence
         public DbSet<AnalysisRecordEntity> Analyses => Set<AnalysisRecordEntity>();
         public DbSet<GameSessionEntity> GameSessions => Set<GameSessionEntity>();
         public DbSet<GameCheckpointEntity> GameCheckpoints => Set<GameCheckpointEntity>();
+        public DbSet<GameObservationEntity> GameObservations => Set<GameObservationEntity>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -39,6 +40,7 @@ namespace CoachHoopsAI.Persistence
 
             ConfigureGameSessions(modelBuilder);
             ConfigureGameCheckpoints(modelBuilder);
+            ConfigureGameObservations(modelBuilder);
         }
 
         private static void ConfigureGameSessions(ModelBuilder modelBuilder)
@@ -101,8 +103,42 @@ namespace CoachHoopsAI.Persistence
                 v => v,
                 v => v.HasValue ? DateTime.SpecifyKind(v.Value, DateTimeKind.Utc) : v);
 
+            // Staff review. Revision is a concurrency token: a correction commits only
+            // if the stored revision is still the one it was made from.
+            c.Property(x => x.Revision).IsConcurrencyToken();
+            c.Property(x => x.VerifiedUtc).HasConversion(
+                v => v,
+                v => v.HasValue ? DateTime.SpecifyKind(v.Value, DateTimeKind.Utc) : v);
+
             c.ComplexProperty(x => x.HomeStats);
             c.ComplexProperty(x => x.AwayStats);
+        }
+
+        // Staff review: append-only observations about a game.
+        private static void ConfigureGameObservations(ModelBuilder modelBuilder)
+        {
+            var o = modelBuilder.Entity<GameObservationEntity>();
+
+            o.ToTable("GameObservations");
+            o.HasKey(x => x.Id);
+
+            o.HasOne<GameSessionEntity>()
+                .WithMany()
+                .HasForeignKey(x => x.GameSessionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // Serves the per-game, oldest-first read.
+            o.HasIndex(x => new { x.GameSessionId, x.CreatedUtc });
+
+            // One observation per submission: a retried POST (same OperationId) can
+            // never store a duplicate, even when two retries race.
+            o.HasIndex(x => new { x.GameSessionId, x.OperationId }).IsUnique();
+
+            // Lengths match the API validator limits.
+            o.Property(x => x.AuthorName).IsRequired().HasMaxLength(80);
+            o.Property(x => x.Text).IsRequired().HasMaxLength(4000);
+
+            o.Property(x => x.CreatedUtc).HasConversion(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
         }
     }
 }

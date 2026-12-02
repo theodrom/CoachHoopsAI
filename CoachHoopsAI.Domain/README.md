@@ -47,6 +47,13 @@ It defines the concepts, language, and deterministic rules used to analyze games
 - `IntervalTeamStats`/`IntervalCount`/`IntervalPercentage` - per-side interval counts (`Known`/`Unknown`/`Decreased`), and FG%/3P%/FT% from valid interval makes and attempts only
 - See `Docs/03-domain-and-rules.md` and `Docs/ADR-0007-game-review.md`
 
+### Staff review (after M4C)
+
+- `GameCheckpoint.Revision`, `Corrected(...)` (the next revision), `Verified(...)`, and the derived `VerificationStatus` (`NotVerified`/`Verified`/`ChangedSinceVerified`); `CheckpointVerification` records which revision was checked and when (no person - there is no staff identity yet)
+- `CheckpointVerificationSummary` - counts per status across a game's checkpoints
+- `GameObservations.GameObservation` - append-only staff observation with a self-declared `AuthorName` and the client-generated `OperationId` of its submission; `HasSameContentAs` tells a retry of the same submission (same trimmed author and text) from a reused id
+- See `Docs/ADR-0008-staff-review.md`
+
 ### Enums
 
 - Level

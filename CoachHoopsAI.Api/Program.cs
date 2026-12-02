@@ -50,11 +50,18 @@ builder.Services.AddScoped<IGameSessionService, GameSessionService>();
 builder.Services.AddScoped<IValidator<CheckpointTeamStatsDto>, CheckpointTeamStatsDtoValidator>();
 builder.Services.AddScoped<IValidator<GameCheckpointRequest>, GameCheckpointRequestValidator>();
 builder.Services.AddScoped<IValidator<CreateGameCheckpointRequest>, CreateGameCheckpointRequestValidator>();
+builder.Services.AddScoped<IValidator<CorrectGameCheckpointRequest>, CorrectGameCheckpointRequestValidator>();
 builder.Services.AddScoped<IGameCheckpointRepository, GameCheckpointRepository>();
 builder.Services.AddScoped<IGameCheckpointService, GameCheckpointService>();
 
 // Game review (M4C) - read-only, no new persistence
 builder.Services.AddScoped<IGameReviewService, GameReviewService>();
+
+// Staff review - checkpoint verification (on IGameCheckpointService) and observations
+builder.Services.AddScoped<IValidator<CheckpointVerificationRequest>, CheckpointVerificationRequestValidator>();
+builder.Services.AddScoped<IValidator<GameObservationRequest>, GameObservationRequestValidator>();
+builder.Services.AddScoped<IGameObservationRepository, GameObservationRepository>();
+builder.Services.AddScoped<IGameObservationService, GameObservationService>();
 
 //OpenAI Client
 builder.Services.Configure<OpenAiOptions>(builder.Configuration.GetSection("OpenAI"));

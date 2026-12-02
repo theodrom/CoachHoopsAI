@@ -61,6 +61,22 @@ public sealed class GameCheckpointApiClient(HttpClient http) : IGameCheckpointAp
         return await ApiResponses.ReadOrThrowAsync<GameCheckpointDto>(resp, cancellationToken)
             ?? throw new ApiClientException("API returned no data.");
     }
+
+    public async Task<GameCheckpointDto> VerifyAsync(Guid gameSessionId, Guid checkpointId, int revision, CancellationToken cancellationToken = default)
+    {
+        HttpResponseMessage resp;
+        try
+        {
+            resp = await http.PutAsJsonAsync($"{BasePath(gameSessionId)}/{checkpointId}/verification", new { revision }, cancellationToken);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new ApiClientException($"Failed to verify checkpoint: {ex.Message}", ex);
+        }
+
+        return await ApiResponses.ReadOrThrowAsync<GameCheckpointDto>(resp, cancellationToken)
+            ?? throw new ApiClientException("API returned no data.");
+    }
 }
 
 /// <summary>Shared mapping of API error responses to client exceptions.</summary>
@@ -81,7 +97,8 @@ internal static class ApiResponses
             throw new ApiConflictException(
                 problem?.Title ?? "The request conflicts with saved data.",
                 problem?.Detail,
-                problem?.ExistingCheckpoint);
+                problem?.ExistingCheckpoint,
+                problem?.CurrentCheckpoint);
         }
 
         if (resp.StatusCode == HttpStatusCode.NotFound)
@@ -114,5 +131,6 @@ internal static class ApiResponses
         public string? Detail { get; init; }
         public Dictionary<string, string[]>? Errors { get; init; }
         public GameCheckpointDto? ExistingCheckpoint { get; init; }
+        public GameCheckpointDto? CurrentCheckpoint { get; init; }
     }
 }
