@@ -5,6 +5,8 @@
 @using CoachHoopsAI.Admin.Services
 @inject IGameSessionApiClient Games
 @inject IGameCheckpointApiClient Checkpoints
+@inject IJSRuntime JS
+@implements IAsyncDisposable
 
 <PageTitle>Checkpoints</PageTitle>
 
@@ -197,11 +199,20 @@ else if (_game is not null)
                     </div>
                     <div class="col-6 col-md-3">
                         <label for="cp-clock" class="form-label fw-semibold">Clock remaining</label>
+                        @* Digits only, formatted as typed (GameCheckpoints.razor.js); checked and
+                           normalized to m:ss when the field loses focus or on save (CheckClock). *@
                         <InputText id="cp-clock" @bind-Value="_form.Clock" class="form-control" placeholder="m:ss" autocomplete="off"
+                                   inputmode="numeric" data-clock-input="true" aria-describedby="cp-clock-help"
                                    disabled="@EditingPeriodEnd" />
                         @if (EditingPeriodEnd)
                         {
-                            <div class="form-text">A period-end checkpoint stays at 0:00; its period can be corrected.</div>
+                            <div class="form-text" id="cp-clock-help">A period-end checkpoint stays at 0:00; its period can be corrected.</div>
+                        }
+                        else
+                        {
+                            <div class="form-text" id="cp-clock-help">
+                                Digits only, e.g. 745 for 7:45. @PeriodLabel(_form.Period): 0:00 to @DisplayFormatting.FormatClock(ClockEntry.PeriodSeconds(_form.Period, _game.GameFormat)).
+                            </div>
                         }
                     </div>
                     <div class="col-6 col-md-3">
@@ -596,6 +607,67 @@ else if (_game is not null)
         _form = form;
         _editContext = new EditContext(_form);
         _statsOpen = _form.HasStats;
+
+        // The clock depends on the selected period, so it is checked here rather than by
+        // an attribute: when it loses focus (bound on change), when the period changes,
+        // and on save. Nothing is checked while the coach is still typing.
+        var context = _editContext;
+        var messages = new ValidationMessageStore(context);
+        context.OnFieldChanged += (_, e) =>
+        {
+            if (e.FieldIdentifier.FieldName is nameof(CheckpointFormModel.Clock) or nameof(CheckpointFormModel.Period))
+            {
+                CheckClock(form, context, messages);
+                context.NotifyValidationStateChanged();
+            }
+        };
+        context.OnValidationRequested += (_, _) => CheckClock(form, context, messages);
+    }
+
+    // A completed clock is normalized to m:ss ("30" -> "0:30", "745" -> "7:45") and must
+    // fit the selected period: the regulation length, or the overtime length in overtime.
+    // An invalid clock stays in the field as typed, with the message. An empty clock is
+    // left to [Required] on save.
+    private void CheckClock(CheckpointFormModel form, EditContext context, ValidationMessageStore messages)
+    {
+        var field = context.Field(nameof(CheckpointFormModel.Clock));
+        messages.Clear(field);
+        if (string.IsNullOrWhiteSpace(form.Clock)) return;
+
+        var error = ClockEntry.Validate(form.Clock, form.Period, _game!.GameFormat, out var normalized);
+        if (error is null)
+            form.Clock = normalized;
+        else
+            messages.Add(field, error);
+    }
+
+    private IJSObjectReference? _module;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Pages/Admin/GameCheckpoints.razor.js");
+            await _module.InvokeVoidAsync("attachClockInputs");
+        }
+        catch (JSException)
+        {
+            // Without the module the clock still works: digits are read the same way on blur.
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is null) return;
+        try
+        {
+            await _module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // Circuit already gone.
+        }
     }
 
     private int NextPeriodAfter(GameCheckpointDto last) =>

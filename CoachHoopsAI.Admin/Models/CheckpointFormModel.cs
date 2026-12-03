@@ -13,8 +13,9 @@ public sealed class CheckpointFormModel
     [Range(1, 99, ErrorMessage = "Choose a period.")]
     public int Period { get; set; } = 1;
 
-    [Required(ErrorMessage = "Enter the clock remaining, e.g. 4:00.")]
-    [RegularExpression(DisplayFormatting.ClockPattern, ErrorMessage = "Enter the clock remaining as m:ss, e.g. 4:00.")]
+    // As typed: 2-4 digits ("745") or m:ss. The page checks it against the selected
+    // period (ClockEntry) and normalizes it to m:ss when the field loses focus or on save.
+    [Required(ErrorMessage = "Enter the clock remaining, e.g. 400 for 4:00.")]
     public string? Clock { get; set; }
 
     [Required(ErrorMessage = "Enter the home score.")]
@@ -37,7 +38,7 @@ public sealed class CheckpointFormModel
         Timing = new GameTimingDto
         {
             CurrentPeriod = Period,
-            ClockRemainingSeconds = DisplayFormatting.TryParseClock(Clock, out var seconds) ? seconds : 0
+            ClockRemainingSeconds = ClockEntry.TryParse(Clock, out var seconds) ? seconds : 0
         },
         HomeScore = HomeScore,
         AwayScore = AwayScore,

@@ -47,21 +47,8 @@ namespace CoachHoopsAI.Admin.Helpers
         }
 
         // Game clock as m:ss (e.g. 245 -> "4:05").
+        // (Parsing a typed clock is ClockEntry's job.)
         public static string FormatClock(int seconds) => $"{seconds / 60}:{seconds % 60:00}";
-
-        public const string ClockPattern = @"^\s*\d{1,2}:[0-5]\d\s*$";
-
-        // Parses "m:ss" / "mm:ss" into whole seconds.
-        public static bool TryParseClock(string? text, out int seconds)
-        {
-            seconds = 0;
-            if (string.IsNullOrWhiteSpace(text) || !System.Text.RegularExpressions.Regex.IsMatch(text, ClockPattern))
-                return false;
-
-            var parts = text.Trim().Split(':');
-            seconds = (int.Parse(parts[0]) * 60) + int.Parse(parts[1]);
-            return true;
-        }
 
         // A moment of the game, e.g. "Q3 4:00" or "OT1 0:00".
         public static string Moment(int period, int clockSeconds, Models.GameFormatDto format) =>

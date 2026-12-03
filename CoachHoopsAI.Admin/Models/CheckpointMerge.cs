@@ -140,7 +140,7 @@ public sealed class CheckpointMerge
         (string, string) Moment(int p, int seconds) => ($"{p}|{seconds}", $"{periodLabel(p)} {DisplayFormatting.FormatClock(seconds)}");
         // A draft clock that does not parse can never equal a recorded one; validation
         // rejects it when the draft is saved.
-        var yoursMoment = DisplayFormatting.TryParseClock(clock, out var yoursSeconds)
+        var yoursMoment = ClockEntry.TryParse(clock, out var yoursSeconds)
             ? Moment(period, yoursSeconds)
             : ($"{period}|{clock}", $"{periodLabel(period)} {clock}");
         static (string, string) Count(int? value) => (value?.ToString() ?? "", value?.ToString() ?? "-");
