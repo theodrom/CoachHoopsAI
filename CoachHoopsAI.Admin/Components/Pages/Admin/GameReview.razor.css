@@ -54,11 +54,12 @@
     z-index: 5;
 }
 
-/* Desktop: the comparison stays beside the timeline while scrolling it. */
+/* Desktop: the comparison stays beside the timeline while scrolling it, below the
+   sticky Admin header (.top-row in MainLayout.razor.css, 3.5rem tall from 641px). */
 @media (min-width: 992px) {
     .review-compare-panel {
         position: sticky;
-        top: 1rem;
+        top: calc(3.5rem + 1rem);
     }
 }
 
