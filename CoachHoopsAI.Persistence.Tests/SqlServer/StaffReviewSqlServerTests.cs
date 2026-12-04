@@ -13,6 +13,7 @@ namespace CoachHoopsAI.Persistence.Tests.SqlServer;
 // migration on existing M4C data. The invariant: a correction can never leave an
 // earlier verification looking current, and a verification can never attach to data
 // committed after the staff member loaded it. Each request gets its own DbContext.
+[Collection(SqlServerCollection.Name)]
 public sealed class StaffReviewSqlServerTests
 {
     private static readonly GameFormat FourByTen = new() { RegulationPeriods = 4, RegulationPeriodMinutes = 10, OvertimePeriodMinutes = 5 };

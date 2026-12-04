@@ -22,6 +22,7 @@ namespace CoachHoopsAI.Persistence.Tests.SqlServer;
 //    reports its evidence as stale.
 // Never: the evidence change commits, and then the save commits against the evidence
 // it replaced. Every case runs a first save (create) and a save of version 2 (update).
+[Collection(SqlServerCollection.Name)]
 public sealed class StretchReviewEvidenceBoundarySqlServerTests
 {
     public enum EvidenceChange { Correction, Verification, Observation, Deletion, TeamRename }

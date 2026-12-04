@@ -125,6 +125,23 @@ public sealed class SqlServerTheoryAttribute : TheoryAttribute
     }
 }
 
+// Every SQL Server test class joins this collection, so xUnit runs those classes one
+// at a time instead of in parallel with each other (the SQLite tests still run in
+// parallel). The concurrency each race test starts on purpose - Task.Run requests,
+// PauseInterceptor interleavings - happens inside one test and is unaffected. With the
+// classes in parallel, about half of full runs failed with a 30s timeout in a race
+// test or in database setup/teardown: a paused writer, once released, sent nothing
+// for 30s while its lock blocked the other request (the server saw the writer's
+// session sleeping, with no blocking or I/O wait on the server side). Run one class
+// at a time, the same runs passed every time. Parallel classes are the observed
+// trigger; why the released writer stalled is unknown (ClearAllPools in DisposeAsync,
+// which is process-wide, is an unconfirmed hypothesis).
+[CollectionDefinition(Name)]
+public sealed class SqlServerCollection
+{
+    public const string Name = "SqlServer";
+}
+
 // Pauses one command of a DbContext - before or after it executes - until the test
 // releases it. Lets a test stop a real repository mid-transaction (e.g. right after
 // a checkpoint save has locked the session row) and interleave another request.

@@ -148,6 +148,23 @@ The pool's blocking period then rethrew that one cached error to every following
 test, failing all 12 (then) SQL Server cases at once. The longer timeout absorbs the slow login, and
 `NeverBlock` keeps one failure from cascading.
 
+All `SqlServer/` test classes are in one xUnit collection (`SqlServerCollection`),
+so they run one class at a time; the SQLite tests still run in parallel with
+them. With the classes in parallel, about half of the full runs failed with a 30-second
+timeout in one test, a different test each time: in a race test, or in database
+creation, migration, or drop. A server-side monitor of one such failure showed
+the blocked request waiting on the paused writer's lock as intended. After its
+release, though, the writer's session sat idle with its transaction open for the
+full 30 seconds. The server showed no other blocking and no long I/O wait. With
+the classes run one at a time, every run passed. Parallel SQL Server classes are
+the **observed trigger**. Why the released writer stalled is still **unknown**.
+One hypothesis, not confirmed, is the process-wide `SqlConnection.ClearAllPools()`
+in `SqlServerTestDatabase.DisposeAsync`, which also reaches other classes' pools.
+This does not reduce the
+concurrency inside a race test: its simultaneous requests (`Task.Run`,
+`PauseInterceptor`) still run concurrently. Keep new SQL Server test classes in
+the collection (`[Collection(SqlServerCollection.Name)]`).
+
 `Microsoft.EntityFrameworkCore.Sqlite` and `Microsoft.Data.SqlClient` come
 transitively from `CoachHoopsAI.Persistence`.
 

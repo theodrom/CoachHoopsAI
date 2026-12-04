@@ -14,6 +14,7 @@ namespace CoachHoopsAI.Persistence.Tests.SqlServer;
 // competing saves of one pair's draft, and the AddStretchReviewDrafts migration on
 // existing data. The invariant: a save never overwrites a version it did not replace,
 // and a pair never has two drafts. Each request gets its own DbContext.
+[Collection(SqlServerCollection.Name)]
 public sealed class StretchReviewSqlServerTests
 {
     private static readonly GameFormat FourByTen = new() { RegulationPeriods = 4, RegulationPeriodMinutes = 10, OvertimePeriodMinutes = 5 };

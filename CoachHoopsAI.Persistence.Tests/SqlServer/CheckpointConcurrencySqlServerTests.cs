@@ -14,6 +14,7 @@ namespace CoachHoopsAI.Persistence.Tests.SqlServer;
 // saves of one moment, and the AddGameCheckpoints migration on existing data. Each
 // request gets its own DbContext (its own connection), like two HTTP requests.
 // Interleavings are forced deterministically by pausing real repository commands.
+[Collection(SqlServerCollection.Name)]
 public sealed class CheckpointConcurrencySqlServerTests(ITestOutputHelper output)
 {
     private static readonly GameFormat FourByTen = new() { RegulationPeriods = 4, RegulationPeriodMinutes = 10, OvertimePeriodMinutes = 5 };

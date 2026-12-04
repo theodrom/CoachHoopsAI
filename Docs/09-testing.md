@@ -63,6 +63,11 @@ not a target.
   string, and are skipped otherwise. The harness uses a 60-second connect timeout and
   `PoolBlockingPeriod.NeverBlock` (see `CoachHoopsAI.Persistence.Tests/README.md`),
   so one slow login on a busy development server cannot fail the whole class.
+  The SQL Server test classes share one xUnit collection (`SqlServerCollection`)
+  and run one class at a time. In parallel, about half of the full runs hit a
+  30-second timeout in one test. Parallel classes are the observed trigger; the
+  underlying cause is still unknown. Each race test still runs its requests
+  concurrently. See the project README for what was observed.
 - There is currently no true API-boundary layer (no `WebApplicationFactory` /
   in-memory server tests exercising controllers over HTTP).
 
