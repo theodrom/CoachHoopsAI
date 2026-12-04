@@ -140,6 +140,26 @@ Inconsistent recorded data (a decreasing score or count) is a `200` with the aff
 | `GET` | `/api/game-sessions/{sessionId}/summary` | `200` with `GameSummaryStateResponse` (the saved text, `status`, `changesSinceSaved`, and the current `verification` against the revisions the summary used); `404` for an unknown game |
 | `PUT` | `/api/game-sessions/{sessionId}/summary` | `201` (`Created`), `200` (`Updated`, `AlreadySaved`, `Unchanged`); `409` with `reason` `SummaryConflict` (`currentSummary`), `NoCheckpoints`, or `EvidenceKeptChanging`; `400`; `404` |
 
+---
+
+### Competition feeds *(owner back office)*
+
+`OwnerController` and `OwnerCompetitionFeedsController` manage competition feed mappings.
+Both require the `Owner` policy: `Authorization: OwnerKey <key>`, checked by
+`Authorization/OwnerKeyAuthenticationHandler` against `OwnerAccess:Owners`. Without a
+recognised key the answer is `401`. No other controller uses this policy. Nothing here
+contacts a provider. See `Docs/ADR-0012-competition-feed-mappings.md` and
+`Docs/02-api-contracts.md` ("Competition feeds").
+
+| Method | Route | Result |
+|---|---|---|
+| `GET` | `/api/owner/me` | `200` `{ name }` of the key's owner |
+| `GET` | `/api/owner/competition-feeds/providers` | `200`: configured providers (`id`, `displayName`, `connectionStatus`). Never an endpoint or a credential |
+| `GET` | `/api/owner/competition-feeds` and `.../{id}` | `200` (each mapping with `enabled` and, separately, `provider.connectionStatus`); `404` |
+| `POST` | `/api/owner/competition-feeds` | `201`; `200` for a repeated identical add; `409 DuplicateMapping` (`existingMapping`); `400` |
+| `PUT` | `/api/owner/competition-feeds/{id}` | `200`; `409 MappingConflict` (`currentMapping`) or `DuplicateMapping`; `400`; `404` |
+| `PUT` | `/api/owner/competition-feeds/{id}/enabled` | `200`; `409 MappingConflict` or `ProviderNotConfigured` (`currentMapping`); `400`; `404` |
+
 ## Validation
 
 - Manual FluentValidation invocation (v12+)
@@ -171,3 +191,16 @@ Inconsistent recorded data (a decreasing score or count) is a `200` with the aff
 ## Configuration (V2.1)
 
 Requires a SQL Server connection string at `ConnectionStrings:CoachHoopsAI` in `appsettings.json` (or user-secrets / environment). The application fails fast at startup if it is missing.
+
+Competition feeds:
+
+- `OwnerAccess:Owners`: the owners of the back office, as `[{ "Name", "KeySha256" }]`.
+  Each `KeySha256` is the hex SHA-256 of a random owner key. Set it in user secrets or the
+  environment; ADR-0012 shows how to generate a key. Empty (the default) means every owner
+  endpoint answers `401`.
+- `CompetitionFeeds:Providers`: the feed providers owners can map to, keyed by provider id,
+  as `{ "DisplayName", "BaseUrl" }`.
+  - `BaseUrl` is optional; when set it must be an absolute https URL. An invalid entry
+    stops the API at startup.
+  - Provider credentials go in user secrets or the environment, never in
+    `appsettings.json`. No integration reads them yet.

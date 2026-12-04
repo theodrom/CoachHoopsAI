@@ -27,6 +27,11 @@ prompt never sent that string for that tag - the leak filter checks a static,
 code-shaped identifier per tag, independent of what the prompt actually
 transmitted for it.
 
+- `CompetitionFeeds/ConfiguredFeedProviderCatalogTests` *(competition feeds)*:
+  - providers listed by name, as `NoIntegration`, with no endpoint exposed;
+  - a provider added to the configuration available without a restart;
+  - the startup validator refusing a bad id, a missing name, a non-https or user-info `BaseUrl`, and a `file:` URL.
+
 ## Testing boundary
 
 **Does not call the real OpenAI API.** Tests exercise the real, unmodified

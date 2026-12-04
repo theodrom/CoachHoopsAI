@@ -19,6 +19,29 @@ It allows CoachHoopsAI to integrate with external systems without affecting core
 
 ---
 
+## Competition feeds (configuration only)
+
+`CompetitionFeeds/` holds the provider configuration for owner-managed competition feed
+mappings (see `Docs/ADR-0012-competition-feed-mappings.md`). There is **no provider
+integration yet**: nothing here contacts a provider or reads a credential.
+
+- `CompetitionFeedsOptions` binds the `CompetitionFeeds:Providers` section, keyed by
+  provider id, with `DisplayName` and an optional `BaseUrl`.
+- `CompetitionFeedsOptionsValidator` runs at startup. It refuses an invalid provider id,
+  a missing display name, or a `BaseUrl` that is not an absolute `https` URL without user
+  info.
+- `ConfiguredFeedProviderCatalog` implements `ICompetitionFeedProviderCatalog`.
+  - It re-reads the configuration on every call (`IOptionsMonitor`), so a new provider
+    needs no release.
+  - It exposes only each provider's id, display name, and connection status
+    (`NoIntegration` for all of them today), never the endpoint.
+
+A first integration would live here: a typed `HttpClient` pinned to the configured
+`BaseUrl`, with credentials from user secrets or the environment and the external
+competition id escaped as a path segment.
+
+---
+
 ## Responsibilities
 
 - Implement AI clients

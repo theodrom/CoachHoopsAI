@@ -1,4 +1,5 @@
-﻿using CoachHoopsAI.Persistence.Entities;
+﻿using CoachHoopsAI.Domain.CompetitionFeeds;
+using CoachHoopsAI.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoachHoopsAI.Persistence
@@ -13,6 +14,7 @@ namespace CoachHoopsAI.Persistence
         public DbSet<GameObservationEntity> GameObservations => Set<GameObservationEntity>();
         public DbSet<StretchReviewDraftEntity> StretchReviewDrafts => Set<StretchReviewDraftEntity>();
         public DbSet<GameSummaryEntity> GameSummaries => Set<GameSummaryEntity>();
+        public DbSet<CompetitionFeedMappingEntity> CompetitionFeedMappings => Set<CompetitionFeedMappingEntity>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -45,6 +47,7 @@ namespace CoachHoopsAI.Persistence
             ConfigureGameObservations(modelBuilder);
             ConfigureStretchReviewDrafts(modelBuilder);
             ConfigureGameSummaries(modelBuilder);
+            ConfigureCompetitionFeedMappings(modelBuilder);
         }
 
         private static void ConfigureGameSessions(ModelBuilder modelBuilder)
@@ -199,6 +202,32 @@ namespace CoachHoopsAI.Persistence
 
             s.Property(x => x.CreatedUtc).HasConversion(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
             s.Property(x => x.SavedUtc).HasConversion(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+        }
+
+        // Competition feeds (first slice): owner-managed mappings of a competition to a
+        // configured feed provider's competition. Identifiers only - no endpoint, host or
+        // credential is ever stored.
+        private static void ConfigureCompetitionFeedMappings(ModelBuilder modelBuilder)
+        {
+            var m = modelBuilder.Entity<CompetitionFeedMappingEntity>();
+
+            m.ToTable("CompetitionFeedMappings");
+            m.HasKey(x => x.Id);
+
+            // One mapping per provider competition and season ("" = no season), so two
+            // adds of the same key can never both commit.
+            m.HasIndex(x => new { x.ProviderId, x.ExternalCompetitionId, x.Season }).IsUnique();
+
+            // Lengths match CompetitionFeedRules and the API validator.
+            m.Property(x => x.CompetitionName).IsRequired().HasMaxLength(CompetitionFeedRules.CompetitionNameMaxLength);
+            m.Property(x => x.Country).IsRequired().HasMaxLength(CompetitionFeedRules.CountryMaxLength);
+            m.Property(x => x.Season).IsRequired().HasMaxLength(CompetitionFeedRules.SeasonMaxLength);
+            m.Property(x => x.ProviderId).IsRequired().HasMaxLength(CompetitionFeedRules.ProviderIdMaxLength);
+            m.Property(x => x.ExternalCompetitionId).IsRequired().HasMaxLength(CompetitionFeedRules.ExternalCompetitionIdMaxLength);
+            m.Property(x => x.Version).IsConcurrencyToken();
+
+            m.Property(x => x.CreatedUtc).HasConversion(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+            m.Property(x => x.UpdatedUtc).HasConversion(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
         }
     }
 }

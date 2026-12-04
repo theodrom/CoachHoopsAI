@@ -25,6 +25,11 @@ builder.Services.AddHttpClient<IGameObservationApiClient, GameObservationApiClie
 builder.Services.AddHttpClient<IStretchReviewApiClient, StretchReviewApiClient>(ConfigureApiClient);
 builder.Services.AddHttpClient<IGameSummaryApiClient, GameSummaryApiClient>(ConfigureApiClient);
 
+// Owner back office: the owner key is held per circuit on the server (OwnerSession) and
+// sent to the API by this client only; the API authorizes every owner request.
+builder.Services.AddScoped<OwnerSession>();
+builder.Services.AddHttpClient<ICompetitionFeedsApiClient, CompetitionFeedsApiClient>(ConfigureApiClient);
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.

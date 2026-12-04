@@ -15,7 +15,7 @@ describes each document — see the linked pages themselves for actual content.
 8. [08-ai-integration.md](08-ai-integration.md)
 9. [09-testing.md](09-testing.md)
 10. [samples/README.md](samples/README.md)
-11. ADRs: [0001](ADR-0001-layered-architecture.md), [0002](ADR-0002-deterministic-rules-first.md), [0003](ADR-0003-configurable-rules-profiles.md), [0004](ADR-0004-game-format-timing-and-raw-stats.md), [0005](ADR-0005-game-sessions.md), [0006](ADR-0006-game-checkpoints.md), [0007](ADR-0007-game-review.md), [0008](ADR-0008-staff-review.md), [0009](ADR-0009-guided-stretch-review.md), [0010](ADR-0010-stretch-review-save-resume.md), [0011](ADR-0011-post-game-summary.md)
+11. ADRs: [0001](ADR-0001-layered-architecture.md), [0002](ADR-0002-deterministic-rules-first.md), [0003](ADR-0003-configurable-rules-profiles.md), [0004](ADR-0004-game-format-timing-and-raw-stats.md), [0005](ADR-0005-game-sessions.md), [0006](ADR-0006-game-checkpoints.md), [0007](ADR-0007-game-review.md), [0008](ADR-0008-staff-review.md), [0009](ADR-0009-guided-stretch-review.md), [0010](ADR-0010-stretch-review-save-resume.md), [0011](ADR-0011-post-game-summary.md), [0012](ADR-0012-competition-feed-mappings.md)
 12. Historical version snapshots: [v1-app-basics.md](v1-app-basics.md), [v2-ai-integration(current).md](v2-ai-integration(current).md), [v3-admin-ui.md](v3-admin-ui.md)
 
 ## Every document
@@ -24,7 +24,7 @@ describes each document — see the linked pages themselves for actual content.
 |---|---|
 | [00-overview.md](00-overview.md) | Project pitch and phase list |
 | [01-architecture.md](01-architecture.md) | Layer-by-layer responsibility summary |
-| [02-api-contracts.md](02-api-contracts.md) | `POST /api/game-analysis` request/response fields, analysis history, `/api/game-sessions`, game checkpoints, game review, staff review (verification, observations), saved stretch reviews, and the game summary |
+| [02-api-contracts.md](02-api-contracts.md) | `POST /api/game-analysis` request/response fields, analysis history, `/api/game-sessions`, game checkpoints, game review, staff review (verification, observations), saved stretch reviews, the game summary, and the owner competition feeds |
 | [03-domain-and-rules.md](03-domain-and-rules.md) | Domain concepts and the rules engine |
 | [04-rules-profiles.md](04-rules-profiles.md) | Rules Profiles rationale and mechanics |
 | [05-diagnostics.md](05-diagnostics.md) | `GameDiagnostics` fields and purpose |
@@ -43,6 +43,7 @@ describes each document — see the linked pages themselves for actual content.
 | [ADR-0009-guided-stretch-review.md](ADR-0009-guided-stretch-review.md) | Decision record: the first guided post-game review - predefined questions about one compared stretch and a deterministic draft that is withdrawn when the stretch's data changes (saving: ADR-0010) |
 | [ADR-0010-stretch-review-save-resume.md](ADR-0010-stretch-review-save-resume.md) | Decision record: saving and resuming a guided stretch review - one shared draft per game and pair, server-derived evidence kept with it, explicit refresh, and saves checked against both the reviewed evidence and the saved version (retry-safe) |
 | [ADR-0011-post-game-summary.md](ADR-0011-post-game-summary.md) | Decision record: the first post-game summary - written on the server with fixed rules from the review calculations, one saved summary per game, revision-exact staleness with a change note, verification shown against the revision used and kept out of the text, and the session-row save boundary |
+| [ADR-0012-competition-feed-mappings.md](ADR-0012-competition-feed-mappings.md) | Decision record: the first Competition Feeds slice - owner-managed mappings holding identifiers only, providers and endpoints kept in server configuration, Enabled kept apart from provider connection status, interim owner-key access, and what is needed to connect the first provider |
 | [v1-app-basics.md](v1-app-basics.md) | Historical snapshot: V1 feature checklist |
 | [v2-ai-integration(current).md](v2-ai-integration(current).md) | Historical snapshot: V2 feature checklist |
 | [v3-admin-ui.md](v3-admin-ui.md) | Historical snapshot: V3 Admin UI feature checklist |

@@ -89,12 +89,38 @@ FluentValidation validators.
   service; the save validator (operation id, fingerprint, answers and their
   Domain problems, a positive expected version); the evidence mapping (My team
   figures, observations `authorVerified: false`, game order).
+- *(Competition feeds)*
+  - `Authorization/OwnerAccessTests`:
+    - the owner-key check: a recognised key, unknown or short keys, no owners configured, malformed entries;
+    - `OwnerKeyAuthenticationHandler` on a bare `HttpContext`: success with the owner role, failure for an unknown key, no result for another scheme or no header, and a `401` challenge;
+    - that both owner controllers require the `Owner` policy with no anonymous action, and that no other controller uses it.
+  - `Validators/CompetitionFeedValidatorTests`: URLs and path characters refused as external ids, and the required and length rules.
+  - `Controllers/OwnerCompetitionFeedsControllerTests`: each outcome's status and `409` body, and providers returned without an endpoint.
+  - `Host/OwnerRouteErrorResponseTests`: through the real pipeline in Development, an unexpected failure on an owner route is a generic `500` that contains neither the key nor the request headers (see "Testing boundary").
 
 ## Testing boundary
 
-No HTTP server is started. Validators and mapping extension methods are called
-directly. Controller actions are invoked directly on a controller instance with a
-`DefaultHttpContext`.
+No HTTP server is started, except by one test. Validators and mapping extension
+methods are called directly. Controller actions are invoked directly on a controller
+instance with a `DefaultHttpContext`.
+
+The exception is `Host/OwnerRouteErrorResponseTests`. It guards the API middleware
+pipeline itself, which no in-process host can reach: the repository has no
+`WebApplicationFactory`/`TestServer` package.
+
+- It starts the built API (`CoachHoopsAI.Api.dll`, copied into this project's output by
+  the project reference) as a child process.
+- The API runs in Development on a free loopback port, with one synthetic owner key and
+  a connection string to a closed local port. No database is created, read or changed,
+  and no SQL Server is needed.
+- It asserts that an unexpected failure on an owner route (`POST` and `GET
+  .../competition-feeds` with a valid key) is a plain `500` problem with the generic
+  title. The response must not contain the key, a probe request header, `Authorization`,
+  `HEADERS` or exception text, and the process output must not contain the key.
+- A control request on a non-owner route must get the Development exception page, with
+  the probe header echoed. This shows the host really is in Development.
+- It takes about 10 seconds. A negative control (the owner exception handler removed
+  from `Program.cs`) failed the test.
 
 ## Fakes/helpers
 

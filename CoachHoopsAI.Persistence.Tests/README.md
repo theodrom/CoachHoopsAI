@@ -124,6 +124,12 @@ Tests for `CoachHoopsAI.Persistence`: the game-session (M4A) and game-checkpoint
   xUnit reports each theory once, which is why this project shows "49 passed, 19
   skipped" without SQL Server and "99 passed" with it. Both runs contain the same
   tests.
+- `Repositories/CompetitionFeedMappingRepositoryTests` *(competition feeds, SQLite)*:
+  - a round trip that keeps a null season;
+  - the unique (provider, external id, season) index, with "no season" as one value;
+  - the version-conditional update, and a duplicate key on update writing nothing;
+  - list order;
+  - the service on the real model recognising a retried add and a duplicate.
 
 ## Testing boundary
 

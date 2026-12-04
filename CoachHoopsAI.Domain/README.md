@@ -75,6 +75,21 @@ It defines the concepts, language, and deterministic rules used to analyze games
 - `GameSummaryVerification.Current` - the current verification of each checkpoint the summary used, against the revision it used (`Verified` only for that exact revision)
 - `GameSummaryLabels` - the moment and clock labels Game review uses ("Q3 5:00", "End of Q4", "OT1 2:00")
 
+### Competition feeds
+
+`CoachHoopsAI.Domain.CompetitionFeeds` (see `Docs/ADR-0012-competition-feed-mappings.md`):
+
+- `CompetitionFeedMappingDetails`: competition name, country, an optional season, provider
+  id, and the provider's external competition id. `Normalized()` trims every value and
+  turns a blank season into `null`.
+- `CompetitionFeedMapping` adds `Id`, `Enabled` (the owner's switch), `Version` (from 1),
+  and timestamps. It holds identifiers only, never a URL, host, or credential.
+- `ProviderConnectionStatus` is the provider's side, derived and never stored:
+  `NoIntegration` or `NotConfigured`. It is independent of `Enabled`.
+- `CompetitionFeedRules` holds the length limits and the id rules. Provider ids are
+  lower-case letters, digits and hyphens. External ids are letters, digits and
+  `. _ : -` only, never a URL or path.
+
 ### Enums
 
 - Level

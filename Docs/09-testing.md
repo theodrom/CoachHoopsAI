@@ -4,11 +4,11 @@
 
 | Project | Tests what | Boundary |
 |---|---|---|
-| `CoachHoopsAI.Domain.Tests` | `StatRulesEngine` rules and boundaries, `GameFormat`/`GameTiming`, `CalculatedMetricsCalculator`, `GameCalculatedMetricsCalculator`, the stretch review pair, answers, evidence, and fingerprint, and the game summary evidence, writer, change list, and verification-against-revision | Unit - pure domain logic, no fakes needed |
-| `CoachHoopsAI.Application.Tests` | `GameAnalysisService` orchestration, `GameDiagnosticsCalculator`, and the game-session, checkpoint (M4B), game-review (M4C), staff review, stretch review save/resume, and game summary services | Unit - rules engine, LLM client, and profile provider replaced with hand-written fakes |
-| `CoachHoopsAI.Api.Tests` | Request/response mapping (`AnalyzeGameMappings`, game-session, checkpoint, and review mappings), FluentValidation validators, and (M4B/M4C, staff review, stretch reviews, game summary) how the controllers map service outcomes to status codes and conflict bodies | Unit - validators, mappings, and controller actions called directly with hand-written fake services; no HTTP server |
-| `CoachHoopsAI.Infrastructure.Tests` | The internal-identifier leak filter in `OpenAiSuggestionClientHttp` | Boundary - exercises the real client's public method against a fake `HttpMessageHandler`; **does not call the real OpenAI API** |
-| `CoachHoopsAI.Persistence.Tests` | `GameSessionRepository`, `GameCheckpointRepository`, and their EF Core mapping (M4A/M4B), observations, stretch review drafts, and game summaries; opt-in SQL Server tests for checkpoint, verification, draft-save, and summary-save concurrency and the migrations on existing data | Persistence-boundary - the real `CoachHoopsAIDbContext` against an **in-memory SQLite** database (no migrations executed); the opt-in `SqlServer/` tests run the real migrations on a throwaway SQL Server database |
+| `CoachHoopsAI.Domain.Tests` | `StatRulesEngine` rules and boundaries, `GameFormat`/`GameTiming`, `CalculatedMetricsCalculator`, `GameCalculatedMetricsCalculator`, the stretch review pair, answers, evidence, and fingerprint, the game summary evidence, writer, change list, and verification-against-revision, and the competition feed identifier rules | Unit - pure domain logic, no fakes needed |
+| `CoachHoopsAI.Application.Tests` | `GameAnalysisService` orchestration, `GameDiagnosticsCalculator`, and the game-session, checkpoint (M4B), game-review (M4C), staff review, stretch review save/resume, game summary, and competition feed mapping services | Unit - rules engine, LLM client, and profile provider replaced with hand-written fakes |
+| `CoachHoopsAI.Api.Tests` | Request/response mapping (`AnalyzeGameMappings`, game-session, checkpoint, and review mappings), FluentValidation validators, and (M4B/M4C, staff review, stretch reviews, game summary, competition feeds) how the controllers map service outcomes to status codes and conflict bodies, plus owner access (the owner-key check, the authentication handler on a bare `HttpContext`, and which controllers require the owner policy) | Unit - validators, mappings, and controller actions called directly with hand-written fake services; no HTTP server, except one host test that starts the built API as a child process (owner-route error responses) |
+| `CoachHoopsAI.Infrastructure.Tests` | The internal-identifier leak filter in `OpenAiSuggestionClientHttp`, and the competition feed provider catalog and its configuration validator | Boundary - exercises the real client's public method against a fake `HttpMessageHandler`; **does not call the real OpenAI API** |
+| `CoachHoopsAI.Persistence.Tests` | `GameSessionRepository`, `GameCheckpointRepository`, and their EF Core mapping (M4A/M4B), observations, stretch review drafts, game summaries, and competition feed mappings; opt-in SQL Server tests for checkpoint, verification, draft-save, and summary-save concurrency and the migrations on existing data | Persistence-boundary - the real `CoachHoopsAIDbContext` against an **in-memory SQLite** database (no migrations executed); the opt-in `SqlServer/` tests run the real migrations on a throwaway SQL Server database |
 
 Each project's own README documents what it currently covers in more detail.
 
@@ -58,6 +58,42 @@ cases.
 The 26 skipped Persistence entries are 26 SQL Server methods: the previous 19 plus
 the 7 new ones. Run `dotnet test CoachHoopsAI.sln` to replace the projected figures
 with observed ones.
+
+### Competition feeds (2026-12-04): observed results and projected totals
+
+The first Competition Feeds slice (ADR-0012) added 98 test cases: Domain 21,
+Application 18, Api 44 (45 with the review's regression test, below), Infrastructure 9, and Persistence 6 (SQLite only, no SQL Server
+tests). The solution was **not** run for this change either.
+
+**Observed** (these runs, all passing, 0 failed):
+
+| Run | Result |
+|---|---|
+| `CoachHoopsAI.Domain.Tests --filter FullyQualifiedName~CompetitionFeedRulesTests` | 21 passed |
+| `CoachHoopsAI.Application.Tests --filter FullyQualifiedName~CompetitionFeed` | 18 passed |
+| `CoachHoopsAI.Api.Tests --filter "FullyQualifiedName~OwnerAccessTests\|FullyQualifiedName~OwnerCompetitionFeedsControllerTests\|FullyQualifiedName~CompetitionFeedValidatorTests"` | 44 passed |
+| `CoachHoopsAI.Infrastructure.Tests --filter FullyQualifiedName~ConfiguredFeedProviderCatalogTests` | 9 passed |
+| `CoachHoopsAI.Persistence.Tests --filter FullyQualifiedName~CompetitionFeedMappingRepositoryTests` | 6 passed |
+
+**Projected** (arithmetic only, not run): the post-game summary projection above plus
+the new cases.
+
+| Run | Projected result |
+|---|---|
+| Solution with SQL Server | 924 (Domain 307, Application 149, Api 311, Infrastructure 24, Persistence 133) |
+| Solution without SQL Server | 852 passed + 26 skipped |
+
+The owner page was checked in a browser against a throwaway SQL Server database. That
+check is not part of these counts.
+
+**Review regression test (2026-12-04).** `CoachHoopsAI.Api.Tests/Host/OwnerRouteErrorResponseTests`
+is the only Api test that starts the API. It runs the built API as a child process in
+Development, needs no database, and takes about 10 seconds; see the Api.Tests README.
+
+| Run | Result |
+|---|---|
+| `CoachHoopsAI.Api.Tests --filter FullyQualifiedName~OwnerRouteErrorResponseTests` | 1 passed. With the owner exception handler removed from `Program.cs` (negative control): 1 failed |
+| `CoachHoopsAI.Api.Tests --filter "FullyQualifiedName~OwnerRouteErrorResponseTests\|FullyQualifiedName~OwnerAccessTests\|FullyQualifiedName~OwnerCompetitionFeedsControllerTests"` | 25 passed |
 
 ## Unit vs. API-boundary vs. infrastructure-boundary
 

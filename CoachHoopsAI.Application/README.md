@@ -44,6 +44,13 @@ It coordinates rule evaluation, diagnostics calculation, rules profile resolutio
 
 - GameSummaryService *(post-game summary)* - one saved summary per game, written from the stored checkpoints (`GameSummaryEvidence.For`, `GameSummaryWriter.Write`); nothing but the operation id and expected version comes from the client. `GetAsync` returns the saved summary, its status (`None`/`UpToDate`/`DataChanged`), the changes since it was saved, and the current verification against the revisions it used. `SaveAsync(game, operationId, expectedVersion)` checks, in order: a retry (`AlreadySaved`), the version (`SummaryConflict`), a checkpoint exists (`NoCheckpoints`), and the fingerprint (`Unchanged` - nothing written, the version and its change note stay). Then `Created` or `Updated` (with a change note). If the repository's in-transaction re-check reports `EvidenceChanged`, it starts again from the new data, up to `MaxSaveAttempts` (3) times, then `EvidenceKeptChanging`. A lost write race is re-read: a retry of the same save, or a `SummaryConflict`.
 
+- CompetitionFeedMappingService *(Competition feeds, owner back office; ADR-0012)* manages competition feed mappings. Owner access is enforced by the API before it is called. The service never contacts a provider.
+  - It trims the input and checks the provider against the server's configuration (`ICompetitionFeedProviderCatalog`). An unconfigured provider is `ProviderNotConfigured`.
+  - `CreateAsync` returns `Created` (version 1). An identical repeat of an existing mapping is `Unchanged` (a retry). The same provider, external id and season with other content is `DuplicateMapping`, naming the stored mapping; this also covers a lost race.
+  - `UpdateAsync` and `SetEnabledAsync` write only from the version the owner opened. Otherwise they return `VersionConflict` with the stored mapping, and a lost write race is re-read and reported the same way, never replayed.
+  - A change that changes nothing is `Unchanged`. Disabling is always allowed; enabling needs a configured provider.
+  - `ConnectionStatusOf` gives the provider's side, separately from a mapping's `Enabled`.
+
 ### Rules
 
 - IRulesProfileProvider
@@ -77,6 +84,7 @@ It coordinates rule evaluation, diagnostics calculation, rules profile resolutio
 - *(Guided stretch review)* `IStretchReviewService` and `IStretchReviewRepository` (implemented by `StretchReviewRepository`; `UpdateAsync` writes only from the expected version) with `StretchReviewResults.cs`: `StretchReviewSave`, `StretchReviewSaveResult`/`StretchReviewSaveStatus`, `StretchReviewPairResult`/`StretchReviewPairStatus`, `StretchCurrentEvidence`, `StretchEvidenceStatus`, `StretchReviewListItem`, `StretchReviewWriteStatus`
 
 - *(Post-game summary)* `IGameSummaryService` and `IGameSummaryRepository` (implemented by `GameSummaryRepository`) with `GameSummaryResults.cs`: `GameSummaryState`, `GameSummaryStatus`, `GameSummarySaveResult`/`GameSummarySaveStatus`, `GameSummaryWriteStatus`
+- *(Competition feeds)* `ICompetitionFeedMappingService`, `ICompetitionFeedMappingRepository` (implemented by `CompetitionFeedMappingRepository`; `UpdateAsync` writes only from the expected version), and `ICompetitionFeedProviderCatalog` (implemented by Infrastructure's `ConfiguredFeedProviderCatalog`), with `CompetitionFeedResults.cs`: `FeedProvider`, `CompetitionFeedSaveResult`/`CompetitionFeedSaveStatus`, `CompetitionFeedWriteStatus`
 ---
 
 ## Design Principles

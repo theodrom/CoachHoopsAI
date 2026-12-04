@@ -570,6 +570,67 @@ Every `409` is ProblemDetails with the extensions `reason` and `currentSummary`
 (`null` when not applicable). The success body is `GameSummarySaveResponse`:
 `outcome` and `summary`.
 
+## Competition feeds (owner back office)
+
+Owner-managed mappings of a competition to a feed provider configured on the server.
+See `Docs/ADR-0012-competition-feed-mappings.md`. Nothing here contacts a provider:
+there is no provider integration yet.
+
+**Owner access.** Every route below requires `Authorization: OwnerKey <key>`, where the
+SHA-256 of the key matches an entry in the API's `OwnerAccess:Owners` configuration. A
+missing, unknown, or too-short key is `401` with `WWW-Authenticate: OwnerKey`. With no
+owners configured, every request is `401`. No other endpoint requires this header, and
+the existing coach endpoints stay open. An unhandled error on an owner route is a plain
+`500` ProblemDetails in every environment. It never includes the request or its headers.
+
+| Method | Route | Result |
+|---|---|---|
+| `GET` | `/api/owner/me` | `200` `{ name }`: the configured name of the key's owner |
+| `GET` | `/api/owner/competition-feeds/providers` | `200` with the configured providers (`FeedProviderResponse`), by display name |
+| `GET` | `/api/owner/competition-feeds` | `200` with every mapping (`CompetitionFeedMappingResponse`), by country, competition, newest season first |
+| `GET` | `/api/owner/competition-feeds/{id}` | `200`, or `404` |
+| `POST` | `/api/owner/competition-feeds` | `201` with the new mapping. Also: `200` if the same mapping already exists (a retry), `409 DuplicateMapping`, or `400` |
+| `PUT` | `/api/owner/competition-feeds/{id}` | `200` (also when nothing changed). Also: `409 MappingConflict`, `409 DuplicateMapping`, `400`, or `404` |
+| `PUT` | `/api/owner/competition-feeds/{id}/enabled` | `200` (also when already in that state). Also: `409 MappingConflict`, `409 ProviderNotConfigured`, `400`, or `404` |
+
+`FeedProviderResponse`: `id`, `displayName`, `connectionStatus`.
+
+- `connectionStatus` is `NoIntegration` (configured, but this server has no integration
+  for it; true of every provider today) or `NotConfigured` (no longer in the
+  configuration).
+- The provider's endpoint and credentials are never returned.
+
+`CompetitionFeedMappingResponse` fields:
+
+- `id`, `competitionName`, `country`, `season` (`null` when not relevant), `providerId`,
+  `externalCompetitionId`.
+- `enabled`: the owner's switch for this mapping.
+- `provider`: a `FeedProviderResponse`, derived from the configuration on this request.
+  For a provider no longer configured, its `displayName` is the id and its status is
+  `NotConfigured`. `enabled` and `provider.connectionStatus` are independent: an enabled
+  mapping whose provider is not connected imports nothing.
+- `version`, `createdUtc`, `updatedUtc`.
+
+**Create and edit** (`CompetitionFeedMappingRequest`): `competitionName`, `country`,
+`season` (optional), `providerId`, `externalCompetitionId`, plus:
+
+- `enabled`: create only, default `false`. An edit keeps the stored value.
+- `expectedVersion`: required for an edit, ignored on create.
+
+Field rules are in `Docs/06-validation.md`. A `providerId` that is not configured is a
+`400` on `ProviderId`.
+
+**Enable or disable** (`CompetitionFeedEnabledRequest`): `enabled` and `expectedVersion`,
+both required. Disabling is always allowed. Enabling needs a configured provider.
+
+Every `409` is ProblemDetails with a `reason`. Nothing was written.
+
+| `reason` | Meaning | Mapping extension |
+|---|---|---|
+| `DuplicateMapping` | Another mapping already maps this provider, external competition id and season | `existingMapping` |
+| `MappingConflict` | The mapping changed since `expectedVersion` | `currentMapping` |
+| `ProviderNotConfigured` | Enabling a mapping whose provider is not configured | `currentMapping` |
+
 ## Error Handling
 
 Invalid requests return:
@@ -582,7 +643,10 @@ Requests that clash with stored game data (M4B: a checkpoint already at that
 moment, a locked format, or period-end capture turned off; staff review: a
 correction or verification of a revision that is no longer current, or an
 observation `operationId` reused for different content; a game summary refresh from an
-older version) return HTTP 409 with
+older version; a competition feed mapping that duplicates another or was changed since
+it was opened) return HTTP 409 with
 ProblemDetails (`title`, `detail`).
+
+Owner endpoints (`/api/owner/...`) answer HTTP 401 without a recognised owner key.
 
 See `Docs/06-validation.md` for the validation rules themselves.

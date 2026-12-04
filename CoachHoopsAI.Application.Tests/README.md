@@ -84,6 +84,14 @@ plus `GameDiagnosticsCalculator`.
   `EvidenceChanged`, a deletion `CheckpointMissing`, a removed game
   `SessionNotFound` - all writing nothing - and an evidence change together with
   another save is reported as the `DraftConflict` first.
+- `CompetitionFeedMappingServiceTests` *(competition feeds)*, with `FakeCompetitionFeedMappingRepository` and `FakeCompetitionFeedProviderCatalog`. It covers:
+  - the provider checked against the configuration, with trimmed input;
+  - an identical add being a retry, and a duplicate key (including a lost race) naming the stored mapping;
+  - a new season being a new mapping;
+  - stale edits and switches refused and never replayed (including a race after the check), and no-change requests unwritten;
+  - edits keeping `Enabled`;
+  - disabling allowed but enabling refused once the provider is removed;
+  - the connection status being independent of `Enabled`.
 
 ## Testing boundary
 

@@ -1,0 +1,62 @@
+using CoachHoopsAI.Domain.CompetitionFeeds;
+
+namespace CoachHoopsAI.Domain.Tests.CompetitionFeeds;
+
+public class CompetitionFeedRulesTests
+{
+    [Theory]
+    [InlineData("sample-feed", true)]
+    [InlineData("feed2", true)]
+    [InlineData("-feed", false)]
+    [InlineData("Sample-Feed", false)]
+    [InlineData("sample_feed", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void ProviderIds_AreLowerCaseLettersDigitsAndHyphens(string? value, bool valid) =>
+        Assert.Equal(valid, CompetitionFeedRules.IsValidProviderId(value));
+
+    [Fact]
+    public void ProviderIds_HaveAMaximumLength()
+    {
+        Assert.True(CompetitionFeedRules.IsValidProviderId(new string('a', CompetitionFeedRules.ProviderIdMaxLength)));
+        Assert.False(CompetitionFeedRules.IsValidProviderId(new string('a', CompetitionFeedRules.ProviderIdMaxLength + 1)));
+    }
+
+    [Theory]
+    [InlineData("NL-123", true)]
+    [InlineData("urn:comp:42", true)]
+    [InlineData("a.b_c", true)]
+    [InlineData(".hidden", false)]
+    [InlineData("https://x.example", false)]
+    [InlineData("a/b", false)]
+    [InlineData("a b", false)]
+    [InlineData("a?b", false)]
+    [InlineData("a#b", false)]
+    [InlineData("a%2Fb", false)]
+    [InlineData("a@b", false)]
+    [InlineData("a\b", false)]
+    public void ExternalCompetitionIds_AreIdentifiers_NeverUrlsOrPaths(string value, bool valid) =>
+        Assert.Equal(valid, CompetitionFeedRules.IsValidExternalCompetitionId(value));
+
+    [Fact]
+    public void Normalized_TrimsEveryValue_AndTurnsABlankSeasonIntoNone()
+    {
+        var details = new CompetitionFeedMappingDetails
+        {
+            CompetitionName = " National League ",
+            Country = " Greece",
+            Season = "   ",
+            ProviderId = "sample-feed ",
+            ExternalCompetitionId = " NL-123"
+        }.Normalized();
+
+        Assert.Equal(new CompetitionFeedMappingDetails
+        {
+            CompetitionName = "National League",
+            Country = "Greece",
+            Season = null,
+            ProviderId = "sample-feed",
+            ExternalCompetitionId = "NL-123"
+        }, details);
+    }
+}

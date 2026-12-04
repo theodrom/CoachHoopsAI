@@ -77,6 +77,23 @@ It allows users to:
 - **Post-game summary** (see `Docs/ADR-0011-post-game-summary.md`): the API writes the text; Admin only displays it and the statuses the API computes.
   - **Game review** shows a compact **Game summary** card in its summary section (`Components/Pages/Admin/GameSummaryCard.razor`): it leads with the latest recorded score and time, then up to two margin changes, then **Data check now** (the current verification of the checkpoints the summary used), and **View full summary**. Without a summary it offers **Create summary** (disabled with no checkpoint). When the data changed since the save, the card keeps the saved headline, lists the first changes, and offers **Refresh summary**. The card re-reads its status whenever the review reloads (e.g. after **Verify**).
   - **`/admin/games/{id}/summary`** (`Components/Pages/Admin/GameSummary.razor`): the full saved text (coverage, margin changes, every interval, points by period with partial periods labelled "through m:ss remaining", the margins at checkpoints, and the box score as of the latest checkpoint with "not recorded" kept), the list of changes when stale, the note the last refresh left (kept until the next refresh, including "The summary text did not change."), the current verification of each checkpoint against the revision the summary used, and the verification snapshot captured when the summary was prepared (collapsed, labelled "Verification when this summary was prepared"; reference only, never used for the current state). DTOs in `Models/GameSummaryDtos.cs`, wording and the retry-safe save in `Models/GameSummaryView.cs`, client `Services/GameSummaryApiClient.cs` (a save with no usable response is retried with the same `operationId`).
+- **Competition feeds (owner back office)**: `/owner/competition-feeds` (`Components/Pages/Owner/CompetitionFeeds.razor`; nav: **Feeds (owner)**). See `Docs/ADR-0012-competition-feed-mappings.md`.
+  - **Sign-in.** Nothing but the **Owner sign-in** form is shown until the API recognises the owner key (`GET api/owner/me`).
+    - The key is held in server memory for that Blazor circuit only (`Services/OwnerSession.cs`). It is never rendered, and never put in a cookie or browser storage. A reload asks for it again.
+    - `Services/CompetitionFeedsApiClient.cs` sends it as `Authorization: OwnerKey ...`. Any `401` signs the circuit out.
+    - **Sign out** clears it.
+  - **Providers configured on the server** lists each provider's name, id and connection status. Endpoints are never shown, and providers are added in the server's configuration, not here.
+  - **Mappings** table.
+    - Columns: competition, country, season ("-" when none), provider, the provider's competition id.
+    - **Enabled (this mapping)**, with an **Enable**/**Disable** button, is a separate column from **Provider connection (server)**. A note above the table says that an enabled mapping imports nothing while its provider is not connected.
+    - A mapping whose provider is no longer configured shows "Provider not configured on the server" and cannot be enabled.
+  - **Add mapping** and **Edit** open a form.
+    - Fields: competition name, country, optional season, a provider selector filled from the API's provider list, and the provider's competition id ("not a URL").
+    - Add has an **Enable this mapping now** checkbox, off by default. Edit keeps the current switch.
+    - Field errors from the API are shown under each field.
+    - On a duplicate, the stored mapping is named and the form keeps the input.
+    - On a stale edit ("changed since you opened it"), the stored version is shown and the input is kept; **Save** then applies it to the version shown.
+  - **Fixture preview**: none yet. The page says that no provider integration is available.
 - **API Integration**: Uses `IAnalysisApiClient`, `IGameSessionApiClient`, `IGameCheckpointApiClient`, `IGameReviewApiClient`, `IGameObservationApiClient`, `IStretchReviewApiClient`, and `IGameSummaryApiClient` to call the backend. `IStretchReviewApiClient.SaveAsync` returns an outcome (saved; the API's 409 `reason` with its `currentDraft`/`currentEvidence`/`missingCheckpointIds`; or uncertain, when no usable response arrived) instead of throwing. A `409` `ProblemDetails` becomes `ApiConflictException`, carrying the existing checkpoint when the API names one.
 - **Blazor Server**: Real-time UI updates, no client-side build required
 

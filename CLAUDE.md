@@ -904,6 +904,49 @@ Full detail is in `Docs/ADR-0011-post-game-summary.md` and `Docs/02-api-contract
   margin changes, data check now, View full summary / Refresh) and
   `/admin/games/{id}/summary`.
 
+## Competition feeds (first slice) - implemented, uncommitted
+
+Full detail is in `Docs/ADR-0012-competition-feed-mappings.md` and
+`Docs/02-api-contracts.md` ("Competition feeds").
+
+- **Owner back office** at `/owner/competition-feeds` (nav: **Feeds (owner)**). Owners
+  list, add, edit, enable and disable competition feed mappings.
+- **A mapping stores identifiers only**: competition name, country, optional season,
+  provider id, and the provider's external competition id. It never holds a URL, host or
+  credential.
+  - The external id allows letters, digits and `. _ : -` only, so it can never act as a
+    URL or path.
+  - Unique on (`ProviderId`, `ExternalCompetitionId`, `Season`). "No season" is stored as
+    `""`.
+  - Edits and switches are version-conditional (`UPDATE ... WHERE Version = @expected`)
+    and are never replayed. Migration `20261204181537_AddCompetitionFeedMappings`.
+- **Providers are server configuration** (`CompetitionFeeds:Providers`, keyed by id:
+  `DisplayName`, optional https `BaseUrl`, validated at startup).
+  - The API returns only id, name and connection status, never the endpoint or a
+    credential.
+  - New providers and mappings need no release.
+- **`Enabled` (the mapping's switch) is never the provider's connection status.** The
+  status is derived on every read and never stored: `NoIntegration` (configured, no
+  integration code) or `NotConfigured`. Keep them as separate fields and columns.
+- **Owner access is interim and server-side.**
+  - `/api/owner/...` requires the `Owner` policy: `Authorization: OwnerKey <key>`,
+    matched by SHA-256 against `OwnerAccess:Owners` in configuration. No owners
+    configured means `401`.
+  - Admin holds the key per Blazor circuit in server memory (`OwnerSession`), never in a
+    cookie or browser storage.
+  - No other endpoint uses the policy; existing coach endpoints stay open
+    (unauthenticated).
+  - The key never reaches a response. Owner routes have their own exception handler that
+    returns a plain `500`, because the Development exception page echoes request headers.
+    Admin error messages never include response bodies. Do not remove either.
+    `Api.Tests/Host/OwnerRouteErrorResponseTests` (the built API as a child process in
+    Development) fails without the handler.
+  - Mappings record no author. Replace this with staff sign-in when staff identity is
+    decided (still open).
+- **There is no provider integration and no fixture preview.** ADR-0012 lists what is
+  needed to connect the first provider. Automatic checkpoint imports and post-game
+  summary changes are out of scope.
+
 ## Decisions that must survive a fresh conversation
 
 - M2's calculated metrics (complete: M2A/M2B/M2C) are not wired into rules,

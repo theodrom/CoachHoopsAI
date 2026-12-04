@@ -1,12 +1,16 @@
+using CoachHoopsAI.Api.Authorization;
 using CoachHoopsAI.Api.Contracts;
 using CoachHoopsAI.Api.Validators;
 using CoachHoopsAI.Application.Interfaces;
 using CoachHoopsAI.Application.Services;
 using CoachHoopsAI.Domain.Rules;
 using CoachHoopsAI.Infrastructure.AI;
+using CoachHoopsAI.Infrastructure.CompetitionFeeds;
 using CoachHoopsAI.Persistence;
 using CoachHoopsAI.Persistence.Repositories;
 using FluentValidation;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -73,6 +77,27 @@ builder.Services.AddScoped<IValidator<GameSummarySaveRequest>, GameSummarySaveRe
 builder.Services.AddScoped<IGameSummaryRepository, GameSummaryRepository>();
 builder.Services.AddScoped<IGameSummaryService, GameSummaryService>();
 
+// Owner access (back office). Only endpoints that ask for the Owner policy use it; every
+// other endpoint is unchanged. No owners configured = every owner endpoint answers 401.
+builder.Services.Configure<OwnerAccessOptions>(builder.Configuration.GetSection(OwnerAccess.SectionName));
+builder.Services.AddAuthentication()
+    .AddScheme<AuthenticationSchemeOptions, OwnerKeyAuthenticationHandler>(OwnerAccess.Scheme, null);
+builder.Services.AddAuthorization(options => options.AddPolicy(OwnerAccess.Policy, policy => policy
+    .AddAuthenticationSchemes(OwnerAccess.Scheme)
+    .RequireAuthenticatedUser()
+    .RequireRole(OwnerAccess.Role)));
+
+// Competition feeds - owner-managed mappings to providers configured on the server
+builder.Services.AddOptions<CompetitionFeedsOptions>()
+    .Bind(builder.Configuration.GetSection(CompetitionFeedsOptions.SectionName))
+    .ValidateOnStart();
+builder.Services.AddSingleton<IValidateOptions<CompetitionFeedsOptions>, CompetitionFeedsOptionsValidator>();
+builder.Services.AddSingleton<ICompetitionFeedProviderCatalog, ConfiguredFeedProviderCatalog>();
+builder.Services.AddScoped<IValidator<CompetitionFeedMappingRequest>, CompetitionFeedMappingRequestValidator>();
+builder.Services.AddScoped<IValidator<CompetitionFeedEnabledRequest>, CompetitionFeedEnabledRequestValidator>();
+builder.Services.AddScoped<ICompetitionFeedMappingRepository, CompetitionFeedMappingRepository>();
+builder.Services.AddScoped<ICompetitionFeedMappingService, CompetitionFeedMappingService>();
+
 //OpenAI Client
 builder.Services.Configure<OpenAiOptions>(builder.Configuration.GetSection("OpenAI"));
 var aiProvider = builder.Configuration["Ai:Provider"]?.Trim();
@@ -99,6 +124,24 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
+// Owner routes never return exception details. In Development the developer exception page
+// would otherwise answer an unhandled exception with the request's headers, including the
+// owner key ("Authorization: OwnerKey ..."). This handler catches first and returns a plain
+// 500; the exception is still logged (without headers).
+app.UseWhen(context => context.Request.Path.StartsWithSegments(OwnerAccess.RoutePrefix), owner =>
+    owner.UseExceptionHandler(new ExceptionHandlerOptions
+    {
+        ExceptionHandler = context => context.Response.WriteAsJsonAsync(
+            new Microsoft.AspNetCore.Mvc.ProblemDetails
+            {
+                Title = "The owner request failed.",
+                Detail = "The server could not complete the request. Nothing in this response describes the request.",
+                Status = StatusCodes.Status500InternalServerError
+            },
+            options: null, contentType: "application/problem+json")
+    }));
+
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();

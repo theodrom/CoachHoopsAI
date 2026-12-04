@@ -138,3 +138,32 @@ It does not enforce basketball correctness.
   not be whitespace only; after trimming, `AuthorName` is at most 80 characters and
   `Text` at most 4000 (the stored values are trimmed). The author name is not
   checked against any identity - there is none yet.
+
+## Competition feeds (`CompetitionFeedMappingRequest`, `CompetitionFeedEnabledRequest`)
+
+Owner endpoints only (`/api/owner/competition-feeds`). See
+`Docs/ADR-0012-competition-feed-mappings.md`.
+
+- `CompetitionFeedMappingRequestValidator`. Every value is trimmed before it is checked
+  and stored.
+  - `CompetitionName`: required, at most 120 characters.
+  - `Country`: required, at most 80 characters.
+  - `Season`: optional, at most 20 characters. Blank means none.
+  - `ProviderId`: lower-case letters, digits and hyphens, at most 50 characters.
+  - `ExternalCompetitionId`: required, at most 100 characters. It must start with a letter
+    or digit and may contain only letters, digits and `. _ : -`. This refuses a URL,
+    slash, space, `?`, `#`, `%` or `@`, so the id can never act as a URL, path or host.
+  - `ExpectedVersion`: `>= 1` when present. An edit requires it (checked by the
+    controller), and a create ignores it.
+  - Shape errors are `400`, keyed by field. Whether `ProviderId` is configured on the
+    server is decided by `CompetitionFeedMappingService` against the configuration. An
+    unconfigured provider is also a `400` keyed `ProviderId`.
+- `CompetitionFeedEnabledRequestValidator`: `Enabled` and `ExpectedVersion` are required,
+  with `ExpectedVersion >= 1`. A stale version or an unconfigured provider (when enabling)
+  is a `409`, not a validation error.
+- Server configuration is validated when the API starts
+  (`CompetitionFeedsOptionsValidator`).
+  - Each provider id follows the `ProviderId` rule.
+  - `DisplayName` is required.
+  - `BaseUrl`, when set, must be an absolute `https` URL without user info.
+  - A failing entry stops the API from starting.

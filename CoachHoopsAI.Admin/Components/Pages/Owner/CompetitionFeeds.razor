@@ -1,0 +1,430 @@
+@page "/owner/competition-feeds"
+@rendermode InteractiveServer
+@using CoachHoopsAI.Admin.Models
+@using CoachHoopsAI.Admin.Services
+@inject ICompetitionFeedsApiClient Api
+@inject OwnerSession Owner
+
+@* Owner back office: competition feed mappings. Nothing is shown until the API recognises
+   the owner key, and every request below is authorized again by the API. Providers come
+   from the server's configuration (id, name, connection status only - never an endpoint);
+   a mapping stores identifiers only. A mapping's Enabled switch and its provider's
+   connection status are separate facts and are always shown separately. *@
+
+<PageTitle>Competition feeds</PageTitle>
+
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+    <div>
+        <div class="text-uppercase text-muted small fw-semibold">Owner back office</div>
+        <h1 class="h3 mb-0">Competition feeds</h1>
+    </div>
+    @if (Owner.IsSignedIn)
+    {
+        <div class="d-flex align-items-center gap-2 small" id="owner-signed-in">
+            <span>Signed in as owner <strong>@Owner.OwnerName</strong></span>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="owner-sign-out" @onclick="SignOut">Sign out</button>
+        </div>
+    }
+</div>
+
+@if (!Owner.IsSignedIn)
+{
+    <section class="card shadow-sm" style="max-width: 32rem" id="owner-sign-in">
+        <div class="card-body">
+            <h2 class="h5 card-title">Owner sign-in</h2>
+            <p class="small text-muted">
+                This page is for CoachHoopsAI owners. Enter your owner key. It is checked by the API and kept on the server
+                for this browser tab only; reloading the page asks for it again.
+            </p>
+            @if (_accessMessage is not null)
+            {
+                <div class="alert alert-warning py-2 small" id="owner-access-message" role="alert">@_accessMessage</div>
+            }
+            <form @onsubmit="SignInAsync" @onsubmit:preventDefault="true">
+                <label class="form-label" for="owner-key">Owner key</label>
+                <input type="password" class="form-control mb-2" id="owner-key" autocomplete="off" @bind="_keyInput" />
+                <button type="submit" class="btn btn-primary" id="owner-sign-in-button" disabled="@_busy">
+                    @(_busy ? "Checking..." : "Sign in")
+                </button>
+            </form>
+        </div>
+    </section>
+}
+else if (_loadError is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        <strong>Could not load competition feeds.</strong>
+        <div>@_loadError</div>
+        <button class="btn btn-sm btn-outline-danger mt-2" @onclick="LoadAsync">Retry</button>
+    </div>
+}
+else if (_mappings is null || _providers is null)
+{
+    <div class="alert alert-info" role="status">Loading competition feeds...</div>
+}
+else
+{
+    <div class="alert alert-light border small" id="feeds-explainer">
+        <div><strong>Enabled</strong> is this mapping's own switch, set here.</div>
+        <div><strong>Provider connection</strong> is the provider's side, set by the server's configuration and integration code.</div>
+        <div>A mapping can be enabled while its provider is not connected; nothing is imported until both are in place.</div>
+    </div>
+
+    @if (_message is not null)
+    {
+        <div class="alert @(_messageIsError ? "alert-danger" : "alert-success") py-2 small" id="feeds-message" role="status">
+            @_message
+            @if (_conflictMapping is { } c)
+            {
+                <div class="mt-1" id="feeds-conflict-mapping">
+                    Stored now: <strong>@c.CompetitionName</strong> (@c.Country@(c.Season is null ? "" : $", {c.Season}")) &middot;
+                    @c.Provider.DisplayName <code>@c.ExternalCompetitionId</code> &middot; @(c.Enabled ? "Enabled" : "Disabled") &middot; version @c.Version
+                </div>
+            }
+        </div>
+    }
+
+    <section class="mb-4" aria-labelledby="providers-heading">
+        <h2 class="h5" id="providers-heading">Providers configured on the server</h2>
+        @if (_providers.Count == 0)
+        {
+            <div class="alert alert-secondary small" id="no-providers">
+                No feed provider is configured on the server, so no mapping can be added yet. Providers, their endpoints and
+                credentials are added in the server's configuration, not on this page.
+            </div>
+        }
+        else
+        {
+            <ul class="list-unstyled small mb-0" id="provider-list">
+                @foreach (var p in _providers)
+                {
+                    <li class="py-1" data-provider="@p.Id" data-connection="@p.ConnectionStatus">
+                        <strong>@p.DisplayName</strong> <code class="text-muted">@p.Id</code>
+                        <span class="badge text-bg-light border ms-1">@CompetitionFeedText.ConnectionStatus(p.ConnectionStatus)</span>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="mb-4" aria-labelledby="mappings-heading">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+            <h2 class="h5 mb-0" id="mappings-heading">Mappings</h2>
+            @if (_form is null)
+            {
+                <button type="button" class="btn btn-sm btn-primary" id="add-mapping" disabled="@(_providers.Count == 0)" @onclick="StartAdd">Add mapping</button>
+            }
+        </div>
+
+        @if (_form is not null)
+        {
+            <section class="card shadow-sm mb-3" id="mapping-form">
+                <div class="card-body">
+                    <h3 class="h6 card-title">@(_editing is null ? "Add mapping" : $"Edit mapping (version {_editing.Version})")</h3>
+                    <form @onsubmit="SaveAsync" @onsubmit:preventDefault="true">
+                        <div class="row g-2">
+                            <div class="col-12 col-md-6">
+                                <label class="form-label small" for="f-name">Competition name</label>
+                                <input class="form-control form-control-sm @Invalid("CompetitionName")" id="f-name" @bind="_form.CompetitionName" />
+                                @FieldErrors("CompetitionName")
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <label class="form-label small" for="f-country">Country</label>
+                                <input class="form-control form-control-sm @Invalid("Country")" id="f-country" @bind="_form.Country" />
+                                @FieldErrors("Country")
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <label class="form-label small" for="f-season">Season <span class="text-muted">(if relevant)</span></label>
+                                <input class="form-control form-control-sm @Invalid("Season")" id="f-season" placeholder="e.g. 2026-27" @bind="_form.Season" />
+                                @FieldErrors("Season")
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label small" for="f-provider">Provider</label>
+                                <select class="form-select form-select-sm @Invalid("ProviderId")" id="f-provider" @bind="_form.ProviderId">
+                                    @if (_providers.All(p => p.Id != _form.ProviderId))
+                                    {
+                                        <option value="@_form.ProviderId">@(string.IsNullOrEmpty(_form.ProviderId) ? "Choose a provider" : $"{_form.ProviderId} (not configured)")</option>
+                                    }
+                                    @foreach (var p in _providers)
+                                    {
+                                        <option value="@p.Id">@p.DisplayName (@p.Id)</option>
+                                    }
+                                </select>
+                                @FieldErrors("ProviderId")
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label small" for="f-external">Provider's competition id</label>
+                                <input class="form-control form-control-sm @Invalid("ExternalCompetitionId")" id="f-external" @bind="_form.ExternalCompetitionId" />
+                                <div class="form-text">The id the provider uses for this competition - not a URL.</div>
+                                @FieldErrors("ExternalCompetitionId")
+                            </div>
+                            @if (_editing is null)
+                            {
+                                <div class="col-12">
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" id="f-enabled" @bind="_form.Enabled" />
+                                        <label class="form-check-label small" for="f-enabled">Enable this mapping now</label>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                        <div class="d-flex gap-2 mt-3">
+                            <button type="submit" class="btn btn-sm btn-primary" id="save-mapping" disabled="@_busy">@(_busy ? "Saving..." : "Save")</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="cancel-mapping" @onclick="CancelForm">Cancel</button>
+                        </div>
+                    </form>
+                </div>
+            </section>
+        }
+
+        @if (_mappings.Count == 0)
+        {
+            <div class="alert alert-secondary small" id="no-mappings">No competition mappings yet.</div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm align-middle" id="mapping-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Competition</th>
+                            <th scope="col">Country</th>
+                            <th scope="col">Season</th>
+                            <th scope="col">Provider</th>
+                            <th scope="col">Provider's id</th>
+                            <th scope="col">Enabled <span class="text-muted fw-normal">(this mapping)</span></th>
+                            <th scope="col">Provider connection <span class="text-muted fw-normal">(server)</span></th>
+                            <th scope="col"></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var m in _mappings)
+                        {
+                            <tr data-mapping="@m.Id" data-enabled="@(m.Enabled ? "true" : "false")" data-connection="@m.Provider.ConnectionStatus">
+                                <td>@m.CompetitionName</td>
+                                <td>@m.Country</td>
+                                <td>@(m.Season ?? "-")</td>
+                                <td>@m.Provider.DisplayName</td>
+                                <td><code>@m.ExternalCompetitionId</code></td>
+                                <td class="cell-enabled">
+                                    <span class="badge @(m.Enabled ? "text-bg-success" : "text-bg-secondary")">@(m.Enabled ? "Enabled" : "Disabled")</span>
+                                    <button type="button" class="btn btn-link btn-sm p-0 ms-1 toggle-enabled" disabled="@_busy" @onclick="() => ToggleAsync(m)">
+                                        @(m.Enabled ? "Disable" : "Enable")
+                                    </button>
+                                </td>
+                                <td class="cell-connection">
+                                    <span class="badge text-bg-light border">@CompetitionFeedText.ConnectionStatus(m.Provider.ConnectionStatus)</span>
+                                </td>
+                                <td>
+                                    <button type="button" class="btn btn-sm btn-outline-primary edit-mapping" disabled="@_busy" @onclick="() => StartEdit(m)">Edit</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+
+    <section class="small text-muted" id="fixture-preview-note">
+        <h2 class="h6">Fixture preview</h2>
+        No provider integration is available on this server yet, so there is no fixture preview. Mappings are stored and
+        can be enabled, but nothing is imported from a provider.
+    </section>
+}
+
+@code {
+    private string _keyInput = "";
+    private string? _accessMessage;
+    private bool _busy;
+    private string? _loadError;
+    private IReadOnlyList<FeedProviderDto>? _providers;
+    private IReadOnlyList<CompetitionFeedMappingDto>? _mappings;
+
+    private CompetitionFeedFormModel? _form;
+    private CompetitionFeedMappingDto? _editing;
+    private IReadOnlyDictionary<string, string[]> _errors = new Dictionary<string, string[]>();
+
+    private string? _message;
+    private bool _messageIsError;
+    private CompetitionFeedMappingDto? _conflictMapping;
+
+    protected override Task OnInitializedAsync() => Owner.IsSignedIn ? LoadAsync() : Task.CompletedTask;
+
+    private async Task SignInAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        _accessMessage = null;
+        try
+        {
+            var key = _keyInput;
+            _keyInput = "";
+            if (await Api.SignInAsync(key))
+                await LoadAsync();
+            else
+                _accessMessage = "This owner key is not recognised.";
+        }
+        catch (Exception ex)
+        {
+            _accessMessage = $"Could not check the owner key: {ex.Message}";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void SignOut()
+    {
+        Owner.SignOut();
+        _providers = null;
+        _mappings = null;
+        _form = null;
+        _editing = null;
+        _message = null;
+        _accessMessage = null;
+    }
+
+    private async Task LoadAsync()
+    {
+        _loadError = null;
+        try
+        {
+            _providers = await Api.ListProvidersAsync();
+            _mappings = await Api.ListMappingsAsync();
+        }
+        catch (OwnerAccessDeniedException ex)
+        {
+            Denied(ex);
+        }
+        catch (Exception ex)
+        {
+            _loadError = ex.Message;
+        }
+    }
+
+    private void Denied(OwnerAccessDeniedException ex)
+    {
+        SignOut();
+        _accessMessage = ex.Message;
+    }
+
+    private void StartAdd()
+    {
+        _editing = null;
+        _form = new CompetitionFeedFormModel { ProviderId = _providers is { Count: 1 } ? _providers[0].Id : "" };
+        _errors = new Dictionary<string, string[]>();
+        _message = null;
+        _conflictMapping = null;
+    }
+
+    private void StartEdit(CompetitionFeedMappingDto mapping)
+    {
+        _editing = mapping;
+        _form = CompetitionFeedFormModel.From(mapping);
+        _errors = new Dictionary<string, string[]>();
+        _message = null;
+        _conflictMapping = null;
+    }
+
+    private void CancelForm()
+    {
+        _form = null;
+        _editing = null;
+        _errors = new Dictionary<string, string[]>();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_busy || _form is null) return;
+        _busy = true;
+        try
+        {
+            var outcome = _editing is null
+                ? await Api.CreateAsync(_form.ToRequest(null))
+                : await Api.UpdateAsync(_editing.Id, _form.ToRequest(_editing.Version));
+
+            if (outcome.Kind == CompetitionFeedSaveOutcomeKind.Invalid)
+            {
+                _errors = outcome.Errors ?? new Dictionary<string, string[]>();
+                return;
+            }
+
+            Show(outcome, _editing is null ? "Mapping added." : "Mapping saved.");
+            switch (outcome.Kind)
+            {
+                case CompetitionFeedSaveOutcomeKind.Saved or CompetitionFeedSaveOutcomeKind.NotFound:
+                    CancelForm();
+                    break;
+
+                // Nothing was written. The owner's input stays in the form, the stored mapping
+                // is shown, and the form now edits that version: saving again is an explicit
+                // choice made after seeing it, never a silent replay of the old change.
+                case CompetitionFeedSaveOutcomeKind.MappingConflict when outcome.Mapping is { } current:
+                    _editing = current;
+                    _message += " Your changes are still in the form; Save applies them to the version shown.";
+                    break;
+            }
+            await LoadAsync();
+        }
+        catch (OwnerAccessDeniedException ex)
+        {
+            Denied(ex);
+        }
+        catch (Exception ex)
+        {
+            _message = ex.Message;
+            _messageIsError = true;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ToggleAsync(CompetitionFeedMappingDto mapping)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var outcome = await Api.SetEnabledAsync(mapping.Id, !mapping.Enabled, mapping.Version);
+            Show(outcome, mapping.Enabled ? $"{mapping.CompetitionName} disabled." : $"{mapping.CompetitionName} enabled.");
+            await LoadAsync();
+        }
+        catch (OwnerAccessDeniedException ex)
+        {
+            Denied(ex);
+        }
+        catch (Exception ex)
+        {
+            _message = ex.Message;
+            _messageIsError = true;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Show(CompetitionFeedSaveOutcome outcome, string savedMessage)
+    {
+        _messageIsError = outcome.Kind != CompetitionFeedSaveOutcomeKind.Saved;
+        _message = outcome.Kind == CompetitionFeedSaveOutcomeKind.Saved ? savedMessage : outcome.Message;
+        _conflictMapping = outcome.Kind == CompetitionFeedSaveOutcomeKind.Saved ? null : outcome.Mapping;
+    }
+
+    private string Invalid(string field) => _errors.ContainsKey(field) ? "is-invalid" : "";
+
+    private RenderFragment FieldErrors(string field) => __builder =>
+    {
+        if (_errors.TryGetValue(field, out var messages))
+        {
+            foreach (var message in messages)
+            {
+                <div class="invalid-feedback d-block" data-field-error="@field">@message</div>
+            }
+        }
+    };
+}
