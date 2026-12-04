@@ -27,16 +27,17 @@ Repository-specific instructions for AI-assisted development on CoachHoopsAI.
   537 + 12 = 549; the 544 total of a skipped run is not a missing-test signal.
   See `Docs/09-testing.md`.
 - Staff review (first slice after M4C, ADR-0008) is implemented and hardened
-  (stale-correction conflicts, observation retries), uncommitted as of
-  2026-12-02. The coach-facing Game review layout (summary card with the latest
+  (stale-correction conflicts, observation retries), committed in `894ece8`.
+  The coach-facing Game review layout (summary card with the latest
   recorded score - never a "final" score - timeline with explicit unobserved gaps, comparison
   beside it or behind a phone selection bar, observations section) was added on
-  top, also uncommitted; its unreleased `gameEnded` flag was then removed (see
-  "Milestone 4C" below). Snapshot then: 638 passing test cases with
-  `COACHHOOPSAI_TEST_SQLSERVER` set; without it, 615 passed + 13 skipped (the 13
+  top, committed with the guided stretch review in `38a6f03`; its unreleased
+  `gameEnded` flag was removed before that commit (see "Milestone 4C" below).
+  Snapshot then: 638 passing test cases with `COACHHOOPSAI_TEST_SQLSERVER`
+  set; without it, 615 passed + 13 skipped (the 13
   skipped methods expand to 23 SQL Server cases; 615 + 23 = 638).
-- Guided stretch review save/resume (ADR-0010) is implemented, uncommitted as of
-  2026-12-02, including the evidence-checked save boundary. Snapshot: 739 passing
+- Guided stretch review save/resume (ADR-0010) is implemented, including the
+  evidence-checked save boundary, and committed in `38a6f03`. Snapshot: 739 passing
   test cases with `COACHHOOPSAI_TEST_SQLSERVER` set (Domain 255, Application 117,
   Api 253, Infrastructure 15, Persistence 99); without it, 689 passed + 19 skipped
   (19 skipped methods = 4 facts + 13 two-row theories + 2 ten-row theories = 50 SQL
@@ -785,8 +786,8 @@ Full detail is in `Docs/ADR-0008-staff-review.md` and `Docs/02-api-contracts.md`
 ## Guided stretch review (first guided post-game review) - implemented
 
 Full detail is in `Docs/ADR-0009-guided-stretch-review.md` (questions, draft wording)
-and `Docs/ADR-0010-stretch-review-save-resume.md` (save and resume). Uncommitted as of
-2026-12-02.
+and `Docs/ADR-0010-stretch-review-save-resume.md` (save and resume). Committed in
+`38a6f03`.
 
 - **Review this stretch** on a Game review comparison opens a guided review of that
   pair (`Components/Pages/Admin/StretchReview.razor`). One predefined question, "What
