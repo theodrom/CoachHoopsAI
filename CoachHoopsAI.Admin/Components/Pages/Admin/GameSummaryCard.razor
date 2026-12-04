@@ -1,0 +1,157 @@
+@using CoachHoopsAI.Admin.Models
+@using CoachHoopsAI.Admin.Services
+@inject IGameSummaryApiClient Summaries
+
+@* The compact game summary on Game review. It leads with the latest recorded score and
+   time from the saved summary, then up to two margin changes (chosen by the API), the
+   current data check, and a link to the full summary. Everything shown comes from the
+   API: the saved text as written, and the status and verification as of now. A stale
+   summary keeps its saved text visible until a coach refreshes it. *@
+
+<div class="border rounded p-3 mt-3" id="game-summary-card" data-status="@(_state?.Status ?? "Loading")">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <span class="fw-semibold">Game summary</span>
+        @if (_state?.Saved is { } saved)
+        {
+            @if (_state.Status == GameSummaryStateDto.UpToDate)
+            {
+                <span class="badge text-bg-success" data-field="summary-status">Up to date</span>
+            }
+            else
+            {
+                <span class="badge text-bg-warning" data-field="summary-status">Data changed since saved</span>
+            }
+            <span class="small text-muted" data-field="summary-version">@GameSummaryText.SavedAt(saved)</span>
+        }
+    </div>
+
+    @if (_loadError is not null)
+    {
+        <div class="small text-danger" role="alert">Could not load the game summary: @_loadError</div>
+    }
+    else if (_state is null)
+    {
+        <div class="small text-muted" role="status">Loading the game summary...</div>
+    }
+    else if (_state.Saved is null)
+    {
+        <p class="small text-muted mb-2">
+            No summary saved yet. A summary describes what the checkpoints recorded: the latest score and time, how the
+            margin changed between checkpoints, and the box score as of the latest checkpoint.
+        </p>
+        <button type="button" class="btn btn-sm btn-primary" id="create-summary" disabled="@(!_state.CanCreate || _saving)" @onclick="SaveAsync">
+            @(_saving ? "Creating..." : "Create summary")
+        </button>
+        @if (!_state.CanCreate)
+        {
+            <span class="small text-muted ms-2">Record a checkpoint first.</span>
+        }
+    }
+    else
+    {
+        var s = _state.Saved;
+        <div class="fw-semibold" data-field="latest">@s.Line("coverage", "latest")</div>
+        <div data-field="latest-margin">@s.Line("coverage", "latest-margin")</div>
+        <div class="small text-muted" data-field="not-final">@s.Line("coverage", "not-final")</div>
+
+        @if (s.Section("margin-changes") is { } changes)
+        {
+            <div class="small fw-semibold mt-2">@changes.Title</div>
+            <ol class="small mb-1 ps-3" id="summary-margin-changes">
+                @foreach (var line in changes.Lines)
+                {
+                    <li data-key="@line.Key">@line.Text</li>
+                }
+            </ol>
+        }
+
+        @if (_state.Status == GameSummaryStateDto.DataChanged)
+        {
+            <div class="alert alert-warning py-2 small mt-2 mb-0" id="summary-stale" role="status">
+                <div class="fw-semibold">The recorded data changed since this summary was saved.</div>
+                <ul class="mb-1 ps-3">
+                    @foreach (var change in _state.ChangesSinceSaved.Take(2))
+                    {
+                        <li data-key="@change.Key">@change.Text</li>
+                    }
+                    @if (_state.ChangesSinceSaved.Count > 2)
+                    {
+                        <li>and @(_state.ChangesSinceSaved.Count - 2) more - see the full summary.</li>
+                    }
+                </ul>
+                <div>The summary text above still shows the data as saved.</div>
+                <button type="button" class="btn btn-sm btn-warning mt-2" id="refresh-summary" disabled="@_saving" @onclick="SaveAsync">
+                    @(_saving ? "Refreshing..." : "Refresh summary")
+                </button>
+            </div>
+        }
+
+        @if (_state.Verification is { } v)
+        {
+            <div class="small mt-2" id="summary-data-check">
+                <strong>Data check now:</strong> @GameSummaryText.DataCheck(v)
+            </div>
+        }
+
+        <a class="btn btn-sm btn-outline-primary mt-2" href="@($"/admin/games/{GameId}/summary")" id="view-summary">View full summary</a>
+    }
+
+    @if (_message is not null)
+    {
+        <div class="small mt-2 @(_messageIsError ? "text-danger" : "text-success")" id="summary-message" role="status">@_message</div>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid GameId { get; set; }
+
+    // Changed by the parent after it reloads the review (e.g. after a verification), so
+    // the card re-reads the summary status and the current verification.
+    [Parameter] public int ReloadToken { get; set; }
+
+    private GameSummaryStateDto? _state;
+    private string? _loadError;
+    private bool _saving;
+    private string? _message;
+    private bool _messageIsError;
+    private readonly GameSummarySaveFlow _saveFlow = new();
+    private (Guid, int)? _loaded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loaded == (GameId, ReloadToken))
+            return;
+        _loaded = (GameId, ReloadToken);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loadError = null;
+        try
+        {
+            _state = await Summaries.GetAsync(GameId);
+        }
+        catch (Exception ex)
+        {
+            _loadError = ex.Message;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_saving || _state is null) return;
+        _saving = true;
+        _message = null;
+        try
+        {
+            var result = await _saveFlow.SaveAsync(Summaries, GameId, _state.Saved?.Version);
+            (_message, _messageIsError) = (result.Message, result.IsError);
+            await LoadAsync();
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

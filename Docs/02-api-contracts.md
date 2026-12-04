@@ -502,6 +502,74 @@ two saves naming the same version exactly one is written; the other gets
 operation id per draft is kept: a retry of a save that was applied and then replaced
 by someone else gets `DraftConflict`, never an overwrite.
 
+## Game summary (post-game summary)
+
+One saved summary per game, written by the API from the recorded checkpoints with
+fixed rules (`GameSummaryWriter`, `generator: "rules-1"`). See
+`Docs/ADR-0011-post-game-summary.md`. No author and no approval status; a refresh
+replaces the stored version (no history). Reading writes nothing.
+
+| Method | Route | Result |
+|---|---|---|
+| `GET` | `/api/game-sessions/{sessionId}/summary` | `200` with `GameSummaryStateResponse`; `404` for an unknown game |
+| `PUT` | `/api/game-sessions/{sessionId}/summary` | `201` with the first version; `200` with a new version, a retry of an applied save, or `Unchanged`; `409` (nothing written, see below); `400` for invalid input; `404` for an unknown game |
+
+### GET .../summary (`GameSummaryStateResponse`)
+
+- `game` (`GameSessionResponse`), `checkpointCount`, `canCreate` (at least one checkpoint).
+- `status`: `None` (nothing saved), `UpToDate`, or `DataChanged` (a checkpoint was
+  added, corrected, or is gone, or the team details changed since the save). A stale
+  summary is still returned with its saved text.
+- `saved` (`GameSummaryResponse`, or `null`): `id`, `gameSessionId`, `version`,
+  `generator`, `evidenceFingerprint`, `createdUtc`, `savedUtc`; `sections` - the text
+  as written, in order, each `{ key, title, lines: [{ key, text }], table? }` (keys:
+  `coverage`, `margin-changes`, `development`, `periods`, `extremes`, `box-score`,
+  `scope`; a section without content is left out; `box-score` has a `table` with
+  `homeHeading`, `awayHeading`, `rows: [{ key, label, home, away }]`, or a `none`
+  line when nothing was recorded); `changeNote` (`null` for version 1, otherwise
+  `fromVersion`, `textChanged`, `lines` - kept until the next successful refresh); and
+  `checkpoints` - the checkpoints the summary used, in game order (`id`, `revision`,
+  `label`, `verificationAtSave`). `verificationAtSave` is a snapshot for reference
+  only. It is captured while the summary is prepared, before the write transaction, so
+  a verification that commits between preparation and commit is not in it. Despite its
+  name, it is not read at commit. Use `verification` for the current state.
+- `changesSinceSaved`: lines describing what changed (empty unless `DataChanged`).
+- `verification` (`null` without a saved summary): the **current** verification of
+  each checkpoint the summary used, against the revision it used - counts
+  (`checkpoints`, `verified`, `notVerified`, `changedSinceSummary`,
+  `noLongerRecorded`, `latestVerified`) and `items` (`checkpointId`, `label`,
+  `revision`, `currentRevision`, `state`, `isLatest`). `state` is `Verified` only when
+  the checkpoint still has that revision and that revision was verified;
+  `ChangedSinceSummary` when it was corrected since (no verification of the newer data
+  applies to the saved text); `NotVerified`; or `NoLongerRecorded`. Verification is
+  never part of the saved text or the fingerprint.
+
+### PUT .../summary (`GameSummarySaveRequest`)
+
+| Field | Rule |
+|---|---|
+| `operationId` | Required, non-empty GUID. New for each save; repeated unchanged only to retry it |
+| `expectedVersion` | The saved version the coach saw; omit to create the first summary. `>= 1` when present |
+
+The summary is always written from the stored data; the request carries nothing else.
+Checks, in order, writing nothing unless all pass:
+
+| Situation | Response |
+|---|---|
+| The stored version was written by this `operationId` (a retry) | `200`, `outcome: "AlreadySaved"` |
+| A summary is stored and its version is not `expectedVersion` (or `expectedVersion` was omitted) | `409`, `reason: "SummaryConflict"`, `currentSummary` |
+| The game has no checkpoint | `409`, `reason: "NoCheckpoints"` |
+| The stored summary already matches the data (same fingerprint) | `200`, `outcome: "Unchanged"` - nothing written; the version and change note stay |
+| Otherwise | `201` `outcome: "Created"` (version 1) or `200` `outcome: "Updated"` (version + 1, with a change note) |
+
+The write claims the game's session row, re-derives the evidence and writes only if it
+is unchanged (and, for an update, only `WHERE Version = @expected`). If the data
+changed between the read and the write, nothing is written and the API starts again
+from the new data, up to three times; then `409`, `reason: "EvidenceKeptChanging"`.
+Every `409` is ProblemDetails with the extensions `reason` and `currentSummary`
+(`null` when not applicable). The success body is `GameSummarySaveResponse`:
+`outcome` and `summary`.
+
 ## Error Handling
 
 Invalid requests return:
@@ -513,7 +581,8 @@ Invalid requests return:
 Requests that clash with stored game data (M4B: a checkpoint already at that
 moment, a locked format, or period-end capture turned off; staff review: a
 correction or verification of a revision that is no longer current, or an
-observation `operationId` reused for different content) return HTTP 409 with
+observation `operationId` reused for different content; a game summary refresh from an
+older version) return HTTP 409 with
 ProblemDetails (`title`, `detail`).
 
 See `Docs/06-validation.md` for the validation rules themselves.

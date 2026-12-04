@@ -64,6 +64,17 @@ It defines the concepts, language, and deterministic rules used to analyze games
 - `StretchReviewDraft` - a saved draft: pair, `Version`, answers, evidence and its fingerprint, `LastOperationId`, timestamps; no author and no approval status. `IsSameSave` recognizes a retry
 - See `Docs/ADR-0010-stretch-review-save-resume.md`
 
+### Post-game summary
+
+`CoachHoopsAI.Domain.GameSummaries` (see `Docs/ADR-0011-post-game-summary.md`):
+
+- `GameSummaryEvidence` - what a summary is written from, built by `For(details, checkpoints)` through `GameReviewCalculator.Timeline` and `Compare`: each checkpoint (id, revision, moment, score, margin, elapsed game time), every interval between consecutive checkpoints, up to two margin changes (runs in one direction, the two largest, in game order; none with fewer than 3 checkpoints), points by period where both ends are recorded (partial periods end at their latest checkpoint), the largest lead/deficit at a checkpoint, the longest stretch with no checkpoint, and the latest checkpoint's box score as recorded. `Fingerprint()` covers the game details, every checkpoint's id/revision/moment/score, and that box score - never verification
+- `GameSummaryWriter` - fixed-rule text (`Generator = "rules-1"`) in keyed sections; never a cause, a winner, a "run", or a final score
+- `GameSummaryChanges.Between` - what changed between two evidence snapshots (corrected with revision and score, added, no longer recorded, team details)
+- `GameSummary` - the saved summary: version, evidence and fingerprint, the text as written, a verification snapshot captured while the summary was prepared (reference only; the service's read before the write, so a verification committed in between is not in it), the change note from the previous version, `LastOperationId`
+- `GameSummaryVerification.Current` - the current verification of each checkpoint the summary used, against the revision it used (`Verified` only for that exact revision)
+- `GameSummaryLabels` - the moment and clock labels Game review uses ("Q3 5:00", "End of Q4", "OT1 2:00")
+
 ### Enums
 
 - Level

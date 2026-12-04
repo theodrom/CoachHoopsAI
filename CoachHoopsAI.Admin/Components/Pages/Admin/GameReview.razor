@@ -189,6 +189,8 @@ else if (_review is not null)
                     </div>
                 </div>
             </div>
+            @* Post-game summary: the saved summary's headline, then a link to the full page. *@
+            <GameSummaryCard GameId="Id" ReloadToken="_summaryReloadToken" />
         </div>
     </section>
 
@@ -691,6 +693,10 @@ else if (_review is not null)
     [SupplyParameterFromQuery(Name = "stretch")] public bool? StretchOpen { get; set; }
 
     private GameReviewDto? _review;
+
+    // Bumped whenever the review is re-read, so the summary card re-reads its status and
+    // the current verification too.
+    private int _summaryReloadToken;
     private CheckpointComparisonDto? _comparison;
     private Guid? _loadedId;
     private (Guid?, Guid?) _comparedSelection;
@@ -801,6 +807,7 @@ else if (_review is not null)
         {
             _review = await Reviews.GetAsync(Id);
             _notFound = _review is null;
+            _summaryReloadToken++;
             if (_review is not null)
             {
                 await CompareSelectionAsync();
@@ -944,6 +951,7 @@ else if (_review is not null)
         }
 
         _review = review;
+        _summaryReloadToken++;
         await CompareSelectionAsync();
         await LoadObservationsAsync();
         await LoadSavedStretchesAsync();
@@ -998,6 +1006,7 @@ else if (_review is not null)
             return;
         }
         _review = review;
+        _summaryReloadToken++;
         await CompareSelectionAsync();
     }
 

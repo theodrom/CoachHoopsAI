@@ -12,6 +12,7 @@ namespace CoachHoopsAI.Persistence
         public DbSet<GameCheckpointEntity> GameCheckpoints => Set<GameCheckpointEntity>();
         public DbSet<GameObservationEntity> GameObservations => Set<GameObservationEntity>();
         public DbSet<StretchReviewDraftEntity> StretchReviewDrafts => Set<StretchReviewDraftEntity>();
+        public DbSet<GameSummaryEntity> GameSummaries => Set<GameSummaryEntity>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -43,6 +44,7 @@ namespace CoachHoopsAI.Persistence
             ConfigureGameCheckpoints(modelBuilder);
             ConfigureGameObservations(modelBuilder);
             ConfigureStretchReviewDrafts(modelBuilder);
+            ConfigureGameSummaries(modelBuilder);
         }
 
         private static void ConfigureGameSessions(ModelBuilder modelBuilder)
@@ -170,6 +172,33 @@ namespace CoachHoopsAI.Persistence
 
             d.Property(x => x.CreatedUtc).HasConversion(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
             d.Property(x => x.SavedUtc).HasConversion(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+        }
+
+        // Post-game summary: one saved summary per game.
+        private static void ConfigureGameSummaries(ModelBuilder modelBuilder)
+        {
+            var s = modelBuilder.Entity<GameSummaryEntity>();
+
+            s.ToTable("GameSummaries");
+            s.HasKey(x => x.Id);
+
+            s.HasOne<GameSessionEntity>()
+                .WithMany()
+                .HasForeignKey(x => x.GameSessionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // One summary per game, so two first saves can never both commit.
+            s.HasIndex(x => x.GameSessionId).IsUnique();
+
+            s.Property(x => x.Version).IsConcurrencyToken();
+            s.Property(x => x.Generator).IsRequired().HasMaxLength(32);
+            s.Property(x => x.EvidenceJson).IsRequired();
+            s.Property(x => x.EvidenceFingerprint).IsRequired().HasMaxLength(64);
+            s.Property(x => x.DocumentJson).IsRequired();
+            s.Property(x => x.VerificationJson).IsRequired();
+
+            s.Property(x => x.CreatedUtc).HasConversion(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+            s.Property(x => x.SavedUtc).HasConversion(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
         }
     }
 }

@@ -231,6 +231,8 @@ facts derived from raw stats, never rounded internally, never folded into
     comparison. See "Milestone 4C" below.
   - **Staff review (first slice)** - per-revision checkpoint verification and
     append-only observations on Game review. See "Staff review" below.
+  - **Post-game summary (first slice)** - server-written summary of the recorded
+    game, one per game. See "Post-game summary" below.
 - **M5** - LLM/Admin integration built on the above.
 
 ## Next steps (M3)
@@ -841,6 +843,66 @@ and `Docs/ADR-0010-stretch-review-save-resume.md` (save and resume). Committed i
   the review. An open review is in the URL (`&stretch=true`); unsaved answers are not.
 - Migration `20261202210211_AddStretchReviewDrafts` (new `StretchReviewDrafts` table
   only). No Admin test project exists; the Admin flow is covered by browser checks.
+
+## Post-game summary (first slice) - implemented, uncommitted
+
+Full detail is in `Docs/ADR-0011-post-game-summary.md` and `Docs/02-api-contracts.md`
+("Game summary").
+
+- **Written on the server with fixed rules** (`Domain.GameSummaries`:
+  `GameSummaryEvidence.For` over `GameReviewCalculator.Timeline`/`Compare`, then
+  `GameSummaryWriter`, `Generator = "rules-1"`). It describes recorded scores, margins
+  and counts only: never a cause, a winner, a "run", or a final score - an End of Q4
+  checkpoint is still "the latest recorded score". The text is **stored as written**.
+  No OpenAI yet; a later phrased version may only phrase these facts, with this text
+  as the fallback.
+- **One saved summary per game** (`GameSummaries`, unique on `GameSessionId`,
+  migration `20261204142552_AddGameSummaries`), versioned; created from **one**
+  checkpoint or more. `PUT .../summary` with `operationId` + `expectedVersion`:
+  `AlreadySaved` (retry), `SummaryConflict`, `NoCheckpoints`, `Unchanged` (fingerprint
+  equal - **nothing written, version and change note intact**), else `Created`/`Updated`.
+- Box score = the **latest checkpoint's** counts, missing kept "not recorded" (never
+  borrowed from an earlier checkpoint). Margin changes: the two largest one-direction
+  runs, in game order, none with fewer than 3 checkpoints - a ranking, not a threshold.
+  Partial periods are labelled "Q4 through 1:12 remaining".
+- **Staleness is revision-exact**: the fingerprint covers game details, every
+  checkpoint's id/revision/moment/score and the latest box score, so **any correction
+  makes the summary stale**. A stale summary stays readable; a refresh stores a change
+  note (with `TextChanged`) that stays until the next successful refresh.
+- **Verification is never in the text or the fingerprint.**
+  - **The stored snapshot** (`verificationAtSave`) is captured while the summary is
+    prepared: it comes from the service's read, before the write transaction, and is
+    kept for reference only. The in-transaction re-check keeps its revisions current
+    but does not check verification, so a verification that commits in between is not
+    in the snapshot.
+  - **What coaches see** is current and revision-matched: it is read on every request
+    and checked against the **revision the summary used**
+    (`GameSummaryVerification.Current`). Verifying a newer revision never makes the
+    older saved text look verified.
+- **Save boundary**: the write claims **only the game's session row**, re-reads and
+  re-derives the evidence in the transaction, and writes only if the fingerprint is
+  unchanged (`UPDATE ... WHERE Version = @expected` for a refresh); on `EvidenceChanged`
+  the service starts again (max 3, then `EvidenceKeptChanging`). Checkpoint rows are
+  not claimed - verification is the only supported writer without the session row,
+  and it is not evidence. **Do not drop the claim, the re-check, or the version
+  predicate**: the SQL Server negative controls fail without each. Any new writer of
+  checkpoint or game data must take the session row first.
+- Observed with `READ_COMMITTED_SNAPSHOT` off:
+  - Verification waits for an in-flight summary save, because its service reads the
+    session row first.
+  - A save can wait for **another game's** open correction. The waiting statement is
+    the checkpoint list read (`GameCheckpointRepository.ListAsync`). It waits only
+    when the optimizer scans `PK_GameCheckpoints` on a near-empty table: 2 games scan,
+    while 50 or 300 games seek
+    `IX_GameCheckpoints_GameSessionId_Period_ClockRemainingSeconds` and do not wait.
+  - If the save already holds its session row, the waiting read is the in-transaction
+    re-read, so that game's writers queue behind the save.
+  - Both complete; no deadlock was seen in the stress test. No deadlock retry exists.
+  - **No fix was made**: the query is shared and pre-existing, and the wait is seen
+    only at test scale. See ADR-0011, "Waits and deadlocks".
+- Admin: compact `GameSummaryCard` on Game review (latest score and time first, then
+  margin changes, data check now, View full summary / Refresh) and
+  `/admin/games/{id}/summary`.
 
 ## Decisions that must survive a fresh conversation
 

@@ -1,0 +1,271 @@
+@page "/admin/games/{Id:guid}/summary"
+@rendermode InteractiveServer
+@using CoachHoopsAI.Admin.Helpers
+@using CoachHoopsAI.Admin.Models
+@using CoachHoopsAI.Admin.Services
+@inject IGameSummaryApiClient Summaries
+
+@* The full post-game summary of one game. The text is the saved summary exactly as the
+   API wrote it from the recorded checkpoints (fixed rules, no cause, never a final
+   score). Around it, from the data now: whether the summary is up to date, what changed
+   since it was saved (a stale summary stays readable until a refresh), the note the last
+   refresh left, and the current verification of the checkpoint revisions it used.
+   Verification is shown here only - it is never part of the saved text. *@
+
+<PageTitle>@(_state is null ? "Game summary" : $"Summary: {_state.Game.HomeTeamName} vs {_state.Game.AwayTeamName}")</PageTitle>
+
+<div class="mb-3 d-flex flex-wrap gap-3 small">
+    <a href="@($"/admin/games/{Id}/review")" id="summary-to-review">&larr; Game review</a>
+    <a href="@($"/admin/games/{Id}/checkpoints")">Checkpoints</a>
+</div>
+
+@if (_loading)
+{
+    <h1 class="h3">Game summary</h1>
+    <div class="alert alert-info" role="status">Loading the game summary...</div>
+}
+else if (_notFound)
+{
+    <h1 class="h3">Game summary</h1>
+    <div class="alert alert-warning" role="alert">Game not found.</div>
+}
+else if (_loadError is not null)
+{
+    <h1 class="h3">Game summary</h1>
+    <div class="alert alert-danger" role="alert">
+        <strong>Could not load the game summary.</strong>
+        <div>@_loadError</div>
+        <button class="btn btn-sm btn-outline-danger mt-2" @onclick="LoadAsync">Retry</button>
+    </div>
+}
+else if (_state is not null)
+{
+    var game = _state.Game;
+    <div class="text-uppercase text-muted small fw-semibold">Game summary</div>
+    <h1 class="h3 mb-1" id="summary-matchup">@game.HomeTeamName <span class="text-muted fw-normal">vs</span> @game.AwayTeamName</h1>
+    <div class="text-muted small mb-3">
+        @game.GameDate.ToString("ddd d MMM yyyy") &middot; @DisplayFormatting.DescribeGameFormat(game.GameFormat)
+        <span> &middot; My team: <strong>@game.MyTeamName</strong> (@game.MyTeam)</span>
+    </div>
+
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3" id="summary-status" data-status="@_state.Status" data-version="@(_state.Saved?.Version)">
+        @if (_state.Saved is { } saved)
+        {
+            @if (_state.Status == GameSummaryStateDto.UpToDate)
+            {
+                <span class="badge text-bg-success">Up to date</span>
+            }
+            else
+            {
+                <span class="badge text-bg-warning">Data changed since saved</span>
+            }
+            <span class="small text-muted">@GameSummaryText.SavedAt(saved) &middot; written from @saved.Checkpoints.Count checkpoint@(saved.Checkpoints.Count == 1 ? "" : "s")</span>
+            @if (_state.Status == GameSummaryStateDto.DataChanged)
+            {
+                <button type="button" class="btn btn-sm btn-warning" id="refresh-summary" disabled="@_saving" @onclick="SaveAsync">
+                    @(_saving ? "Refreshing..." : "Refresh summary")
+                </button>
+            }
+        }
+        else
+        {
+            <span class="badge text-bg-secondary">No summary saved</span>
+            <button type="button" class="btn btn-sm btn-primary" id="create-summary" disabled="@(!_state.CanCreate || _saving)" @onclick="SaveAsync">
+                @(_saving ? "Creating..." : "Create summary")
+            </button>
+            @if (!_state.CanCreate)
+            {
+                <span class="small text-muted">Record a checkpoint first - a summary needs at least one.</span>
+            }
+        }
+    </div>
+
+    @if (_message is not null)
+    {
+        <div class="alert @(_messageIsError ? "alert-danger" : "alert-success") py-2 small" id="summary-message" role="status">@_message</div>
+    }
+
+    @if (_state.Saved is { } s)
+    {
+        @if (_state.Status == GameSummaryStateDto.DataChanged)
+        {
+            <div class="alert alert-warning small" id="summary-stale" role="status">
+                <div class="fw-semibold mb-1">The recorded data changed since this summary was saved:</div>
+                <ul class="mb-1 ps-3">
+                    @foreach (var change in _state.ChangesSinceSaved)
+                    {
+                        <li data-key="@change.Key">@change.Text</li>
+                    }
+                </ul>
+                <div>The summary below still shows the data as it was saved. Refresh it to write it from the current data.</div>
+            </div>
+        }
+
+        @if (s.ChangeNote is { } note)
+        {
+            <div class="alert alert-info small" id="summary-change-note" data-text-changed="@(note.TextChanged ? "true" : "false")">
+                <div class="fw-semibold mb-1">Updated from version @note.FromVersion because the recorded data changed:</div>
+                <ul class="mb-1 ps-3">
+                    @foreach (var line in note.Lines)
+                    {
+                        <li data-key="@line.Key">@line.Text</li>
+                    }
+                </ul>
+                @if (!note.TextChanged)
+                {
+                    <div>The summary text did not change.</div>
+                }
+            </div>
+        }
+
+        <div class="row g-4">
+            <div class="col-12 col-lg-8">
+                @foreach (var section in s.Sections)
+                {
+                    <section class="card mb-3 shadow-sm" data-section="@section.Key">
+                        <div class="card-body">
+                            <h2 class="h5 card-title">@section.Title</h2>
+                            @if (section.Table is { } table)
+                            {
+                                <div class="table-responsive">
+                                    <table class="table table-sm align-middle mb-2" id="summary-box-score">
+                                        <thead>
+                                            <tr>
+                                                <th scope="col"></th>
+                                                <th scope="col" class="text-end">@table.HomeHeading</th>
+                                                <th scope="col" class="text-end">@table.AwayHeading</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var row in table.Rows)
+                                            {
+                                                <tr data-key="@row.Key">
+                                                    <th scope="row" class="fw-normal">@row.Label</th>
+                                                    <td class="text-end @(row.Home == "not recorded" ? "text-muted fst-italic" : "")">@row.Home</td>
+                                                    <td class="text-end @(row.Away == "not recorded" ? "text-muted fst-italic" : "")">@row.Away</td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            }
+                            @if (section.Key is "development" or "margin-changes" or "periods")
+                            {
+                                <ul class="mb-0 ps-3">
+                                    @foreach (var line in section.Lines.Where(l => !l.Key.EndsWith("-scope")))
+                                    {
+                                        <li data-key="@line.Key">@line.Text</li>
+                                    }
+                                </ul>
+                                @foreach (var line in section.Lines.Where(l => l.Key.EndsWith("-scope")))
+                                {
+                                    <p class="text-muted small mt-2 mb-0" data-key="@line.Key">@line.Text</p>
+                                }
+                            }
+                            else
+                            {
+                                @foreach (var line in section.Lines)
+                                {
+                                    <p class="mb-1 @(line.Key is "latest" ? "fw-semibold" : "") @(line.Key.EndsWith("scope") || line.Key is "not-final" or "between" ? "text-muted small" : "")" data-key="@line.Key">@line.Text</p>
+                                }
+                            }
+                        </div>
+                    </section>
+                }
+            </div>
+
+            <div class="col-12 col-lg-4">
+                @if (_state.Verification is { } v)
+                {
+                    <section class="card shadow-sm mb-3" id="summary-verification" aria-labelledby="verification-heading">
+                        <div class="card-body">
+                            <h2 class="h6 card-title" id="verification-heading">Data check now</h2>
+                            <p class="small mb-2">@GameSummaryText.DataCheck(v)</p>
+                            <ul class="list-unstyled small mb-2">
+                                @foreach (var item in v.Items)
+                                {
+                                    <li class="d-flex justify-content-between gap-2 py-1 border-bottom" data-checkpoint="@item.CheckpointId" data-state="@item.State">
+                                        <span>@item.Label @(item.IsLatest ? "(latest)" : "") <span class="text-muted">rev. @item.Revision</span></span>
+                                        <span class="@(item.State == GameSummaryVerificationStates.Verified ? "text-success" : "text-muted")">@GameSummaryText.VerificationState(item)</span>
+                                    </li>
+                                }
+                            </ul>
+                            <p class="small text-muted mb-0">
+                                Checked against the revision of each checkpoint this summary was written from. Verifying a later
+                                correction does not verify the text of this version. Verification is not part of the summary text.
+                            </p>
+                        </div>
+                    </section>
+                }
+
+                <details class="small mb-3" id="summary-verification-at-save">
+                    <summary class="text-muted">Verification when this summary was prepared</summary>
+                    <ul class="list-unstyled mt-2 mb-0">
+                        @foreach (var c in s.Checkpoints)
+                        {
+                            <li>@c.Label <span class="text-muted">rev. @c.Revision</span>: @GameSummaryText.VerificationAtSave(c.VerificationAtSave)</li>
+                        }
+                    </ul>
+                </details>
+            </div>
+        </div>
+    }
+    else
+    {
+        <p class="text-muted">
+            A summary describes what the checkpoints recorded: the latest score and time, how the margin changed between
+            checkpoints, points by period where both ends are recorded, and the box score as of the latest checkpoint.
+            It never gives a final score or a cause.
+        </p>
+    }
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private GameSummaryStateDto? _state;
+    private bool _loading = true;
+    private bool _notFound;
+    private string? _loadError;
+    private bool _saving;
+    private string? _message;
+    private bool _messageIsError;
+    private readonly GameSummarySaveFlow _saveFlow = new();
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loadError = null;
+        try
+        {
+            _state = await Summaries.GetAsync(Id);
+            _notFound = _state is null;
+        }
+        catch (Exception ex)
+        {
+            _loadError = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_saving || _state is null) return;
+        _saving = true;
+        _message = null;
+        try
+        {
+            var result = await _saveFlow.SaveAsync(Summaries, Id, _state.Saved?.Version);
+            (_message, _messageIsError) = (result.Message, result.IsError);
+            await LoadAsync();
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

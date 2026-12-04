@@ -92,6 +92,7 @@ populated from what was actually submitted/used for that analysis (`season`/
 
 - `GameCheckpointRequestValidator` (also used for corrections) reuses `GameTimingDtoValidator` and `CheckpointTeamStatsDtoValidator`, which applies the `TeamStatsDtoValidator` rules to nullable counts. It also checks that box-score points agree with the authoritative score. `CreateGameCheckpointRequestValidator` adds `source` (`Manual`/`PeriodEnd`), and `PeriodEnd` requires the clock at 0. `CorrectGameCheckpointRequestValidator` (staff review) adds the required `revision` (>= 1).
 - `StretchReviewSaveRequestValidator` requires a non-empty `operationId`, a `reviewedEvidenceFingerprint`, and `answers` (checked by the Domain's `StretchAnswers.Problems()`: known, unique choice ids; a follow-up only with its choice; Other up to 300 characters; a skipped question carries no other answer); `expectedVersion`, when given, is >= 1.
+- `GameSummarySaveRequestValidator` requires a non-empty `operationId`; `expectedVersion`, when given, is >= 1.
 - Whether the clock fits the game's own format is checked by `GameCheckpointService` and returned as `400` keyed `Timing`.
 - Conflicts with stored data return `409` `ProblemDetails`.
 
@@ -129,6 +130,15 @@ Inconsistent recorded data (a decreasing score or count) is a `200` with the aff
 | `PUT` | `/api/game-sessions/{sessionId}/stretch-reviews/pair?first=&second=` | body `{ operationId, expectedVersion, reviewedEvidenceFingerprint, answers }`. `201` for version 1, `200` for the next version or a retry of an applied save; `409` with `reason` `DraftConflict` (`currentDraft`), `EvidenceChanged` (`currentEvidence`), `CheckpointMissing` (`missingCheckpointIds`) or `OperationIdReused` - nothing is written; `400` for invalid input; `404` for an unknown game |
 
 ---
+
+### Game summary *(post-game summary)*
+
+`GameSummariesController`: one saved summary per game, written by the API from the recorded checkpoints with fixed rules. No author and no approval status. See `Docs/ADR-0011-post-game-summary.md` and `Docs/02-api-contracts.md` ("Game summary").
+
+| Method | Route | Result |
+|---|---|---|
+| `GET` | `/api/game-sessions/{sessionId}/summary` | `200` with `GameSummaryStateResponse` (the saved text, `status`, `changesSinceSaved`, and the current `verification` against the revisions the summary used); `404` for an unknown game |
+| `PUT` | `/api/game-sessions/{sessionId}/summary` | `201` (`Created`), `200` (`Updated`, `AlreadySaved`, `Unchanged`); `409` with `reason` `SummaryConflict` (`currentSummary`), `NoCheckpoints`, or `EvidenceKeptChanging`; `400`; `404` |
 
 ## Validation
 

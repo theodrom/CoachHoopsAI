@@ -4,11 +4,11 @@
 
 | Project | Tests what | Boundary |
 |---|---|---|
-| `CoachHoopsAI.Domain.Tests` | `StatRulesEngine` rules and boundaries, `GameFormat`/`GameTiming`, `CalculatedMetricsCalculator`, `GameCalculatedMetricsCalculator`, and the stretch review pair, answers, evidence, and fingerprint | Unit - pure domain logic, no fakes needed |
-| `CoachHoopsAI.Application.Tests` | `GameAnalysisService` orchestration, `GameDiagnosticsCalculator`, and the game-session, checkpoint (M4B), game-review (M4C), staff review, and stretch review save/resume services | Unit - rules engine, LLM client, and profile provider replaced with hand-written fakes |
-| `CoachHoopsAI.Api.Tests` | Request/response mapping (`AnalyzeGameMappings`, game-session, checkpoint, and review mappings), FluentValidation validators, and (M4B/M4C, staff review, stretch reviews) how the controllers map service outcomes to status codes and conflict bodies | Unit - validators, mappings, and controller actions called directly with hand-written fake services; no HTTP server |
+| `CoachHoopsAI.Domain.Tests` | `StatRulesEngine` rules and boundaries, `GameFormat`/`GameTiming`, `CalculatedMetricsCalculator`, `GameCalculatedMetricsCalculator`, the stretch review pair, answers, evidence, and fingerprint, and the game summary evidence, writer, change list, and verification-against-revision | Unit - pure domain logic, no fakes needed |
+| `CoachHoopsAI.Application.Tests` | `GameAnalysisService` orchestration, `GameDiagnosticsCalculator`, and the game-session, checkpoint (M4B), game-review (M4C), staff review, stretch review save/resume, and game summary services | Unit - rules engine, LLM client, and profile provider replaced with hand-written fakes |
+| `CoachHoopsAI.Api.Tests` | Request/response mapping (`AnalyzeGameMappings`, game-session, checkpoint, and review mappings), FluentValidation validators, and (M4B/M4C, staff review, stretch reviews, game summary) how the controllers map service outcomes to status codes and conflict bodies | Unit - validators, mappings, and controller actions called directly with hand-written fake services; no HTTP server |
 | `CoachHoopsAI.Infrastructure.Tests` | The internal-identifier leak filter in `OpenAiSuggestionClientHttp` | Boundary - exercises the real client's public method against a fake `HttpMessageHandler`; **does not call the real OpenAI API** |
-| `CoachHoopsAI.Persistence.Tests` | `GameSessionRepository`, `GameCheckpointRepository`, and their EF Core mapping (M4A/M4B), observations and stretch review drafts; opt-in SQL Server tests for checkpoint, verification, and draft-save concurrency and the migrations on existing data | Persistence-boundary - the real `CoachHoopsAIDbContext` against an **in-memory SQLite** database (no migrations executed); the opt-in `SqlServer/` tests run the real migrations on a throwaway SQL Server database |
+| `CoachHoopsAI.Persistence.Tests` | `GameSessionRepository`, `GameCheckpointRepository`, and their EF Core mapping (M4A/M4B), observations, stretch review drafts, and game summaries; opt-in SQL Server tests for checkpoint, verification, draft-save, and summary-save concurrency and the migrations on existing data | Persistence-boundary - the real `CoachHoopsAIDbContext` against an **in-memory SQLite** database (no migrations executed); the opt-in `SqlServer/` tests run the real migrations on a throwaway SQL Server database |
 
 Each project's own README documents what it currently covers in more detail.
 
@@ -28,6 +28,36 @@ but when it runs, each row is its own test case. So the SQL Server tests are
 4 + 13 x 2 + 2 x 10 = 50 cases, and 689 + 50 = 739. The skipped run's total (708)
 is 31 lower only because of the collapsed theory rows. The other four projects report the same counts either way. This number will drift as tests are added - treat it as a snapshot,
 not a target.
+
+### Post-game summary (2026-12-04): observed results and projected totals
+
+The post-game summary added 86 test cases: Domain 31, Application 14, Api 13, and
+Persistence 28. The Persistence cases are 6 SQLite cases plus 22 SQL Server cases
+from 7 methods (2 theories with 6 rows, 5 with 2 rows). The solution was **not** run
+for this change, so the two kinds of numbers below must not be mixed.
+
+**Observed** (these runs, all passing, 0 failed):
+
+| Run | Result |
+|---|---|
+| `CoachHoopsAI.Domain.Tests --filter FullyQualifiedName~GameSummaries` | 31 passed |
+| `CoachHoopsAI.Application.Tests --filter FullyQualifiedName~GameSummaryService` | 14 passed |
+| `CoachHoopsAI.Api.Tests --filter FullyQualifiedName~GameSummaries` | 13 passed |
+| `CoachHoopsAI.Persistence.Tests --filter FullyQualifiedName~GameSummary`, SQL Server enabled | 28 passed |
+| `CoachHoopsAI.Persistence.Tests` (whole project), SQL Server **not** enabled | 55 passed, 26 skipped |
+
+**Projected** (arithmetic only, not run): the 2026-12-02 totals above plus the new
+cases.
+
+| Run | Projected result |
+|---|---|
+| Solution with SQL Server | 825 (Domain 286, Application 131, Api 266, Infrastructure 15, Persistence 127) |
+| Solution without SQL Server | 753 passed + 26 skipped |
+| Whole Domain, Application, Api projects | not run since 2026-12-02 |
+
+The 26 skipped Persistence entries are 26 SQL Server methods: the previous 19 plus
+the 7 new ones. Run `dotnet test CoachHoopsAI.sln` to replace the projected figures
+with observed ones.
 
 ## Unit vs. API-boundary vs. infrastructure-boundary
 

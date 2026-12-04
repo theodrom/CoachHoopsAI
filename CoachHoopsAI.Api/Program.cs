@@ -68,6 +68,11 @@ builder.Services.AddScoped<IValidator<StretchReviewSaveRequest>, StretchReviewSa
 builder.Services.AddScoped<IStretchReviewRepository, StretchReviewRepository>();
 builder.Services.AddScoped<IStretchReviewService, StretchReviewService>();
 
+// Post-game summary - one saved summary per game, written from the checkpoints with fixed rules
+builder.Services.AddScoped<IValidator<GameSummarySaveRequest>, GameSummarySaveRequestValidator>();
+builder.Services.AddScoped<IGameSummaryRepository, GameSummaryRepository>();
+builder.Services.AddScoped<IGameSummaryService, GameSummaryService>();
+
 //OpenAI Client
 builder.Services.Configure<OpenAiOptions>(builder.Configuration.GetSection("OpenAI"));
 var aiProvider = builder.Configuration["Ai:Provider"]?.Trim();
