@@ -38,6 +38,16 @@ public class CompetitionFeedRulesTests
     public void ExternalCompetitionIds_AreIdentifiers_NeverUrlsOrPaths(string value, bool valid) =>
         Assert.Equal(valid, CompetitionFeedRules.IsValidExternalCompetitionId(value));
 
+    [Theory]
+    [InlineData("18447001", true)]
+    [InlineData("urn:game:1", true)]
+    [InlineData("1/2", false)]
+    [InlineData("x?y=1", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void FixtureIds_FollowTheIdentifierRule(string? value, bool valid) =>
+        Assert.Equal(valid, CompetitionFeedRules.IsValidFixtureId(value));
+
     [Fact]
     public void Normalized_TrimsEveryValue_AndTurnsABlankSeasonIntoNone()
     {

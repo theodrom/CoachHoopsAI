@@ -4,6 +4,7 @@
 @using CoachHoopsAI.Admin.Services
 @inject ICompetitionFeedsApiClient Api
 @inject OwnerSession Owner
+@implements IAsyncDisposable
 
 @* Owner back office: competition feed mappings. Nothing is shown until the API recognises
    the owner key, and every request below is authorized again by the API. Providers come
@@ -215,8 +216,12 @@ else
                                 <td class="cell-connection">
                                     <span class="badge text-bg-light border">@CompetitionFeedText.ConnectionStatus(m.Provider.ConnectionStatus)</span>
                                 </td>
-                                <td>
+                                <td class="text-nowrap">
                                     <button type="button" class="btn btn-sm btn-outline-primary edit-mapping" disabled="@_busy" @onclick="() => StartEdit(m)">Edit</button>
+                                    @if (m.Provider.ConnectionStatus == FeedProviderDto.Ready)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-secondary preview-mapping" @onclick="() => OpenPreview(m)">Preview fixtures</button>
+                                    }
                                 </td>
                             </tr>
                         }
@@ -226,11 +231,115 @@ else
         }
     </section>
 
-    <section class="small text-muted" id="fixture-preview-note">
-        <h2 class="h6">Fixture preview</h2>
-        No provider integration is available on this server yet, so there is no fixture preview. Mappings are stored and
-        can be enabled, but nothing is imported from a provider.
-    </section>
+    @if (_preview is { } pm)
+    {
+        <section class="card shadow-sm mb-4" id="fixture-preview" aria-labelledby="fixture-preview-heading">
+            <div class="card-body">
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                    <div>
+                        <h2 class="h5 card-title mb-1" id="fixture-preview-heading">Fixture preview: @pm.CompetitionName</h2>
+                        <div class="small text-muted">@pm.Provider.DisplayName &middot; competition <code>@pm.ExternalCompetitionId</code> &middot; read-only</div>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="close-preview" @onclick="ClosePreviewAsync">Close preview</button>
+                </div>
+                <p class="small text-muted mt-2 mb-3" id="preview-manual-note">
+                    Nothing here is saved or imported. Checkpoints stay manual: record them on the game's
+                    <a href="/admin/games">Checkpoints page</a>, comparing with what you see.
+                </p>
+
+                <form class="d-flex flex-wrap align-items-end gap-2 mb-3" @onsubmit="FindFixturesAsync" @onsubmit:preventDefault="true">
+                    <div>
+                        <label class="form-label small mb-1" for="preview-date">Game date (provider's)</label>
+                        <input type="date" class="form-control form-control-sm" id="preview-date" @bind="_previewDate" />
+                    </div>
+                    <button type="submit" class="btn btn-sm btn-primary" id="find-fixtures" disabled="@_finding">@(_finding ? "Finding..." : "Find fixtures")</button>
+                </form>
+
+                @if (_fixturesMessage is not null)
+                {
+                    <div class="alert alert-warning py-2 small" id="fixtures-message" role="status">@_fixturesMessage</div>
+                }
+
+                @if (_fixtures is { } list)
+                {
+                    @if (list.Fixtures.Count == 0)
+                    {
+                        <div class="small text-muted mb-3" id="no-fixtures">No fixtures on @list.Date.ToString("yyyy-MM-dd").</div>
+                    }
+                    else
+                    {
+                        <div class="table-responsive mb-3">
+                            <table class="table table-sm align-middle mb-1" id="fixture-list">
+                                <thead>
+                                    <tr><th scope="col">Start</th><th scope="col">Game</th><th scope="col">Status</th><th scope="col">Score</th><th scope="col"></th></tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var f in list.Fixtures)
+                                    {
+                                        <tr data-fixture="@f.FixtureId" data-state="@f.State">
+                                            <td class="small">@CompetitionFeedText.Utc(f.ScheduledStartUtc)</td>
+                                            <td>@f.Away.Name <span class="text-muted">at</span> @f.Home.Name</td>
+                                            <td class="small">@CompetitionFeedText.Status(f)</td>
+                                            <td class="small">@f.Away.Abbreviation @CompetitionFeedText.Score(f.AwayScore) &ndash; @CompetitionFeedText.Score(f.HomeScore) @f.Home.Abbreviation</td>
+                                            <td><button type="button" class="btn btn-sm btn-outline-primary follow-fixture" @onclick="() => FollowAsync(f)">Follow</button></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="small text-muted mb-3">Listed at @CompetitionFeedText.Utc(list.RetrievedUtc).</div>
+                    }
+                }
+
+                @if (_followingId is not null)
+                {
+                    <section class="border rounded p-3" id="fixture-live" data-fixture="@_followingId"
+                             data-state="@(_fixture?.State)" data-polling="@(_pollCts is null ? "stopped" : "running")">
+                        @if (_fixture is { } live)
+                        {
+                            <div class="h5 mb-2" id="live-teams">@live.Away.Name <span class="text-muted fw-normal">at</span> @live.Home.Name</div>
+                            <div class="d-flex flex-wrap gap-4 align-items-baseline mb-2">
+                                <div id="live-score" class="fs-3 fw-semibold">
+                                    <span>@live.Away.Abbreviation @CompetitionFeedText.Score(live.AwayScore)</span>
+                                    <span class="text-muted">&ndash;</span>
+                                    <span>@CompetitionFeedText.Score(live.HomeScore) @live.Home.Abbreviation</span>
+                                </div>
+                                <div><span class="text-muted small">Quarter</span> <strong id="live-quarter">@CompetitionFeedText.Quarter(live)</strong></div>
+                                <div><span class="text-muted small">Clock</span> <strong id="live-clock">@(live.Clock ?? "not available")</strong></div>
+                                <div><span class="text-muted small">Status</span> <strong id="live-status">@CompetitionFeedText.Status(live)</strong></div>
+                            </div>
+                            @if (live.AwayScore is null && live.HomeScore is null)
+                            {
+                                <div class="small text-muted">No score yet: the provider reports none before play.</div>
+                            }
+                        }
+                        else
+                        {
+                            <div class="small text-muted">Waiting for the first answer...</div>
+                        }
+                        <div class="small mt-2" id="live-refreshed">Last successful refresh: <strong>@CompetitionFeedText.Utc(_lastRefreshUtc)</strong></div>
+                        <div class="small text-muted" id="live-polling">@PollingText()</div>
+                        @if (_pollMessage is not null)
+                        {
+                            <div class="alert @(_pollMessageIsLimit ? "alert-warning" : "alert-danger") py-1 px-2 small mt-2 mb-0" id="live-message" role="status">@_pollMessage</div>
+                        }
+                        @if (_pollCts is not null)
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="stop-following" @onclick="StopFollowingAsync">Stop following</button>
+                        }
+                    </section>
+                }
+            </div>
+        </section>
+    }
+    else if (!_mappings.Any(m => m.Provider.ConnectionStatus == FeedProviderDto.Ready))
+    {
+        <section class="small text-muted" id="fixture-preview-note">
+            <h2 class="h6">Fixture preview</h2>
+            No mapping's provider is ready for a preview: it needs integration code and its API key configured on the server.
+            Mappings are stored and can be enabled, but nothing is imported from a provider.
+        </section>
+    }
 }
 
 @code {
@@ -248,6 +357,24 @@ else
     private string? _message;
     private bool _messageIsError;
     private CompetitionFeedMappingDto? _conflictMapping;
+
+    // Read-only fixture preview. Polls once every PollInterval while a fixture is followed;
+    // stops when the fixture is settled (final), when the preview closes, or when the page
+    // goes away. A rate limit (429) waits at least the provider's Retry-After.
+    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(20);
+    private CompetitionFeedMappingDto? _preview;
+    private DateOnly _previewDate = DateOnly.FromDateTime(DateTime.UtcNow);
+    private bool _finding;
+    private FeedFixtureListDto? _fixtures;
+    private string? _fixturesMessage;
+    private string? _followingId;
+    private FeedFixtureDto? _fixture;
+    private DateTime? _lastRefreshUtc;
+    private DateTime? _nextPollUtc;
+    private string? _pollMessage;
+    private bool _pollMessageIsLimit;
+    private string? _stoppedReason;
+    private CancellationTokenSource? _pollCts;
 
     protected override Task OnInitializedAsync() => Owner.IsSignedIn ? LoadAsync() : Task.CompletedTask;
 
@@ -277,6 +404,11 @@ else
 
     private void SignOut()
     {
+        StopPolling();
+        _preview = null;
+        _fixtures = null;
+        _followingId = null;
+        _fixture = null;
         Owner.SignOut();
         _providers = null;
         _mappings = null;
@@ -413,6 +545,166 @@ else
         _messageIsError = outcome.Kind != CompetitionFeedSaveOutcomeKind.Saved;
         _message = outcome.Kind == CompetitionFeedSaveOutcomeKind.Saved ? savedMessage : outcome.Message;
         _conflictMapping = outcome.Kind == CompetitionFeedSaveOutcomeKind.Saved ? null : outcome.Mapping;
+    }
+
+    private async Task OpenPreview(CompetitionFeedMappingDto mapping)
+    {
+        await ClosePreviewAsync();
+        _preview = mapping;
+    }
+
+    private Task ClosePreviewAsync()
+    {
+        StopPolling();
+        _preview = null;
+        _fixtures = null;
+        _fixturesMessage = null;
+        _followingId = null;
+        _fixture = null;
+        _lastRefreshUtc = null;
+        _pollMessage = null;
+        _stoppedReason = null;
+        return Task.CompletedTask;
+    }
+
+    private async Task FindFixturesAsync()
+    {
+        if (_preview is null || _finding) return;
+        _finding = true;
+        _fixturesMessage = null;
+        try
+        {
+            var outcome = await Api.FindFixturesAsync(_preview.Id, _previewDate);
+            if (outcome.Kind == FixturePreviewOutcomeKind.Ok)
+                _fixtures = outcome.Value;
+            else
+                _fixturesMessage = outcome.Kind == FixturePreviewOutcomeKind.RateLimited
+                    ? $"{outcome.Message} Try again after {(int)outcome.RetryAfter!.Value.TotalSeconds} s."
+                    : outcome.Message;
+        }
+        catch (OwnerAccessDeniedException ex)
+        {
+            Denied(ex);
+        }
+        finally
+        {
+            _finding = false;
+        }
+    }
+
+    private Task FollowAsync(FeedFixtureDto fixture)
+    {
+        if (_preview is null) return Task.CompletedTask;
+        StopPolling();
+        _followingId = fixture.FixtureId;
+        _fixture = null;
+        _lastRefreshUtc = null;
+        _pollMessage = null;
+        _stoppedReason = null;
+        var cts = new CancellationTokenSource();
+        _pollCts = cts;
+        _ = PollAsync(_preview.Id, fixture.FixtureId, cts);
+        return Task.CompletedTask;
+    }
+
+    private Task StopFollowingAsync()
+    {
+        StopPolling();
+        _stoppedReason = "Stopped.";
+        return Task.CompletedTask;
+    }
+
+    private void StopPolling()
+    {
+        var cts = _pollCts;
+        _pollCts = null;
+        _nextPollUtc = null;
+        cts?.Cancel();
+        cts?.Dispose();
+    }
+
+    // One request now, then one every PollInterval (or the rate limit's wait, if longer),
+    // until the fixture is settled or polling is stopped. Keeps the last good data on screen
+    // when a refresh fails.
+    private async Task PollAsync(Guid mappingId, string fixtureId, CancellationTokenSource cts)
+    {
+        var token = cts.Token;
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                var outcome = await Api.GetFixtureAsync(mappingId, fixtureId, token);
+                if (token.IsCancellationRequested) return;
+
+                var wait = PollInterval;
+                var stop = false;
+                await InvokeAsync(() =>
+                {
+                    switch (outcome.Kind)
+                    {
+                        case FixturePreviewOutcomeKind.Ok:
+                            _fixture = outcome.Value!.Fixture;
+                            _lastRefreshUtc = outcome.Value.RetrievedUtc;
+                            _pollMessage = null;
+                            if (_fixture.IsSettled)
+                            {
+                                stop = true;
+                                _stoppedReason = $"Stopped: the provider reports \"{_fixture.ProviderStatus}\" ({_fixture.State}).";
+                            }
+                            break;
+                        case FixturePreviewOutcomeKind.RateLimited:
+                            if (outcome.RetryAfter > wait) wait = outcome.RetryAfter.Value;
+                            _pollMessage = outcome.Message;
+                            _pollMessageIsLimit = true;
+                            break;
+                        default:
+                            _pollMessage = $"Refresh failed: {outcome.Message} The last good data stays on screen.";
+                            _pollMessageIsLimit = false;
+                            // The fixture or the mapping is gone, or the provider cannot be used: stop.
+                            if (outcome.Reason is "FixtureNotFound" or "MappingNotFound" or "NoIntegration" or "CredentialsMissing"
+                                or "ProviderNotConfigured" or "CompetitionNotSupported" or "ProviderRejectedKey")
+                            {
+                                stop = true;
+                                _stoppedReason = "Stopped after this error.";
+                            }
+                            break;
+                    }
+
+                    if (stop)
+                    {
+                        if (ReferenceEquals(_pollCts, cts)) { _pollCts = null; _nextPollUtc = null; }
+                    }
+                    else if (ReferenceEquals(_pollCts, cts))
+                    {
+                        _nextPollUtc = DateTime.UtcNow + wait;
+                    }
+                    StateHasChanged();
+                });
+
+                if (stop) { cts.Dispose(); return; }
+                await Task.Delay(wait, token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Stopped: closed, another fixture followed, or the page went away.
+        }
+        catch (OwnerAccessDeniedException ex)
+        {
+            await InvokeAsync(() => { Denied(ex); StateHasChanged(); });
+        }
+    }
+
+    private string PollingText() =>
+        _pollCts is not null
+            ? $"Refreshing every {(int)PollInterval.TotalSeconds} s while this preview is open" +
+              (_nextPollUtc is { } next ? $"; next about {next:HH:mm:ss} UTC." : ".")
+            : _stoppedReason ?? "Not refreshing.";
+
+    public ValueTask DisposeAsync()
+    {
+        StopPolling();
+        return ValueTask.CompletedTask;
     }
 
     private string Invalid(string field) => _errors.ContainsKey(field) ? "is-invalid" : "";

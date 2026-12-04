@@ -904,7 +904,7 @@ Full detail is in `Docs/ADR-0011-post-game-summary.md` and `Docs/02-api-contract
   margin changes, data check now, View full summary / Refresh) and
   `/admin/games/{id}/summary`.
 
-## Competition feeds (first slice) - implemented, uncommitted
+## Competition feeds (first slice) - implemented, committed in `75a13db`
 
 Full detail is in `Docs/ADR-0012-competition-feed-mappings.md` and
 `Docs/02-api-contracts.md` ("Competition feeds").
@@ -927,7 +927,8 @@ Full detail is in `Docs/ADR-0012-competition-feed-mappings.md` and
   - New providers and mappings need no release.
 - **`Enabled` (the mapping's switch) is never the provider's connection status.** The
   status is derived on every read and never stored: `NoIntegration` (configured, no
-  integration code) or `NotConfigured`. Keep them as separate fields and columns.
+  integration code), `CredentialsMissing`, `Ready` (see the fixture preview below), or
+  `NotConfigured`. Keep them as separate fields and columns.
 - **Owner access is interim and server-side.**
   - `/api/owner/...` requires the `Owner` policy: `Authorization: OwnerKey <key>`,
     matched by SHA-256 against `OwnerAccess:Owners` in configuration. No owners
@@ -943,9 +944,36 @@ Full detail is in `Docs/ADR-0012-competition-feed-mappings.md` and
     Development) fails without the handler.
   - Mappings record no author. Replace this with staff sign-in when staff identity is
     decided (still open).
-- **There is no provider integration and no fixture preview.** ADR-0012 lists what is
-  needed to connect the first provider. Automatic checkpoint imports and post-game
-  summary changes are out of scope.
+- Automatic checkpoint imports and post-game summary changes are out of scope.
+
+## BALLDONTLIE fixture preview - implemented, uncommitted
+
+Full detail is in `Docs/ADR-0013-balldontlie-fixture-preview.md` and
+`Docs/02-api-contracts.md` ("Fixture preview").
+
+- **Read-only, owner-only, nothing stored.** `GET .../competition-feeds/{id}/fixtures?date=`
+  and `.../fixtures/{fixtureId}`, shown under **Preview fixtures** on the owner page. Not
+  linked to games. **Checkpoints, observations and summaries stay manual**; do not add an
+  import from this preview without a milestone decision.
+- **Configuration.** A provider entry gains `Integration` (`BallDontLie`) and `ApiKey`
+  (user secrets or environment only:
+  `CompetitionFeeds:Providers:balldontlie:ApiKey`). `appsettings.json` ships `balldontlie`
+  without a key. `BaseUrl` is `https`, or `http` on loopback only (for a local stand-in).
+  Status: `CredentialsMissing` / `Ready` come from the configuration, not a live call.
+- **The key stays on the server**: sent as the raw `Authorization` header only to the
+  configured host; no redirects; the typed client's HTTP logging removed; failures log the
+  exception type only; refusals never pass on provider content. Only `nba` (`v1/`) is
+  supported; game ids must be numeric before anything is sent.
+- **Unknown stays null**: scores before play, the clock unless in progress in `m:ss`
+  form, the period before play.
+- **Polling**: Admin polls every 20 s while a fixture is followed, and stops at a settled
+  state (`Final`, `Postponed`, `Canceled`, `Abandoned`), on stop, close, sign-out,
+  disposal, or a fatal refusal. **`429`**: `FeedRateLimitGate` (singleton, per provider,
+  in memory) pauses the provider for `Retry-After`, or 60 s, capped at 5 min, and sends
+  nothing meanwhile; the API answers `429 ProviderRateLimited` with `Retry-After`, and
+  Admin waits at least that long.
+- **Not run against the real BALLDONTLIE API** (no key on the build machine). Unit tests
+  plus a browser check against a loopback stand-in only.
 
 ## Decisions that must survive a fresh conversation
 

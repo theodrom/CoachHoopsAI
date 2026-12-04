@@ -84,11 +84,13 @@ It defines the concepts, language, and deterministic rules used to analyze games
   turns a blank season into `null`.
 - `CompetitionFeedMapping` adds `Id`, `Enabled` (the owner's switch), `Version` (from 1),
   and timestamps. It holds identifiers only, never a URL, host, or credential.
-- `ProviderConnectionStatus` is the provider's side, derived and never stored:
-  `NoIntegration` or `NotConfigured`. It is independent of `Enabled`.
+- `ProviderConnectionStatus` is the provider's side, derived from the configuration and
+  never stored: `NoIntegration`, `NotConfigured`, `CredentialsMissing` or `Ready` (the
+  last two appended for ADR-0013). It is independent of `Enabled`.
 - `CompetitionFeedRules` holds the length limits and the id rules. Provider ids are
   lower-case letters, digits and hyphens. External ids are letters, digits and
-  `. _ : -` only, never a URL or path.
+  `. _ : -` only, never a URL or path. `IsValidFixtureId` applies the external-id rule
+  to a fixture id.
 
 ### Enums
 

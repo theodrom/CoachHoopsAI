@@ -3,6 +3,7 @@ using CoachHoopsAI.Api.Contracts;
 using CoachHoopsAI.Api.Validators;
 using CoachHoopsAI.Application.Interfaces;
 using CoachHoopsAI.Application.Models;
+using CoachHoopsAI.Domain.CompetitionFeeds;
 using FluentValidation;
 using FluentValidation.Results;
 using Microsoft.AspNetCore.Authorization;
@@ -26,7 +27,8 @@ namespace CoachHoopsAI.Api.Controllers
     public class OwnerCompetitionFeedsController(
         ICompetitionFeedMappingService service,
         IValidator<CompetitionFeedMappingRequest> mappingValidator,
-        IValidator<CompetitionFeedEnabledRequest> enabledValidator) : ControllerBase
+        IValidator<CompetitionFeedEnabledRequest> enabledValidator,
+        ICompetitionFeedPreviewService preview) : ControllerBase
     {
         [HttpGet("providers")]
         public ActionResult<IReadOnlyList<FeedProviderResponse>> Providers() =>
@@ -101,6 +103,89 @@ namespace CoachHoopsAI.Api.Controllers
                     "currentMapping", result);
 
             return Refused(result);
+        }
+
+        // Read-only fixture preview: the provider's fixtures on one date (the provider's own
+        // game date), for the mapping's competition. Nothing is stored.
+        [HttpGet("{id:guid}/fixtures")]
+        public async Task<ActionResult<FeedFixtureListResponse>> Fixtures(Guid id, [FromQuery] string? date, CancellationToken cancellationToken)
+        {
+            if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var day))
+                return ValidationFailure(new ValidationResult(
+                    [new ValidationFailure("Date", "'Date' is required, as YYYY-MM-DD.")]));
+
+            var result = await preview.ListFixturesAsync(id, day, cancellationToken);
+            return result.Status == FixturePreviewStatus.Ok
+                ? Ok(new FeedFixtureListResponse
+                {
+                    Date = day,
+                    RetrievedUtc = result.RetrievedUtc!.Value,
+                    Fixtures = result.Value!.Select(f => f.ToResponse()).ToList()
+                })
+                : PreviewRefused(result.Status, result.RetryAfter);
+        }
+
+        // Read-only fixture preview: one fixture, polled by the owner page while it is open.
+        [HttpGet("{id:guid}/fixtures/{fixtureId}")]
+        public async Task<ActionResult<FeedFixturePreviewResponse>> Fixture(Guid id, string fixtureId, CancellationToken cancellationToken)
+        {
+            if (!CompetitionFeedRules.IsValidFixtureId(fixtureId))
+                return ValidationFailure(new ValidationResult(
+                    [new ValidationFailure("FixtureId", "'FixtureId' must be the provider's game id.")]));
+
+            var result = await preview.GetFixtureAsync(id, fixtureId, cancellationToken);
+            return result.Status == FixturePreviewStatus.Ok
+                ? Ok(new FeedFixturePreviewResponse { RetrievedUtc = result.RetrievedUtc!.Value, Fixture = result.Value!.ToResponse() })
+                : PreviewRefused(result.Status, result.RetryAfter);
+        }
+
+        // Every refusal is ProblemDetails with a "reason"; none carries a provider response,
+        // a URL or a credential.
+        private ActionResult PreviewRefused(FixturePreviewStatus status, TimeSpan? retryAfter)
+        {
+            switch (status)
+            {
+                case FixturePreviewStatus.MappingNotFound:
+                    return NotFound();
+                case FixturePreviewStatus.FixtureNotFound:
+                    return PreviewProblem(StatusCodes.Status404NotFound, "FixtureNotFound",
+                        "The provider has no such fixture.", "Check the date and choose the fixture again.");
+                case FixturePreviewStatus.RateLimited:
+                    var seconds = Math.Max(1, (int)Math.Ceiling((retryAfter ?? TimeSpan.FromSeconds(60)).TotalSeconds));
+                    Response.Headers.RetryAfter = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    var limited = PreviewProblem(StatusCodes.Status429TooManyRequests, "ProviderRateLimited",
+                        "The provider's rate limit was reached.", $"No request is sent to the provider for {seconds} s.");
+                    ((ProblemDetails)limited.Value!).Extensions["retryAfterSeconds"] = seconds;
+                    return limited;
+                case FixturePreviewStatus.ProviderRejectedKey:
+                    return PreviewProblem(StatusCodes.Status502BadGateway, "ProviderRejectedKey",
+                        "The provider refused the server's key.",
+                        "The key configured on the server is invalid, or its plan has no access to this data.");
+                case FixturePreviewStatus.ProviderUnavailable:
+                    return PreviewProblem(StatusCodes.Status502BadGateway, "ProviderUnavailable",
+                        "The provider did not give a usable answer.", "Try again shortly.");
+                default:
+                    var (reason, title, detail) = status switch
+                    {
+                        FixturePreviewStatus.ProviderNotConfigured => ("ProviderNotConfigured", "The provider is not configured.",
+                            "This mapping's provider is not in the server's configuration."),
+                        FixturePreviewStatus.NoIntegration => ("NoIntegration", "This provider has no integration.",
+                            "The server has no integration code for this mapping's provider, so it cannot be previewed."),
+                        FixturePreviewStatus.CredentialsMissing => ("CredentialsMissing", "The provider's key is not configured.",
+                            "Add the provider's API key to the server's configuration (user secrets or environment)."),
+                        _ => ("CompetitionNotSupported", "This competition is not supported by the provider's integration.",
+                            "Check the mapping's provider competition id.")
+                    };
+                    return PreviewProblem(StatusCodes.Status409Conflict, reason, title, detail);
+            }
+        }
+
+        private ObjectResult PreviewProblem(int status, string reason, string title, string detail)
+        {
+            var problem = new ProblemDetails { Title = title, Detail = detail, Status = status, Instance = HttpContext?.Request?.Path.Value };
+            problem.Extensions["reason"] = reason;
+            return new ObjectResult(problem) { StatusCode = status };
         }
 
         private ActionResult Refused(CompetitionFeedSaveResult result) => result.Status switch

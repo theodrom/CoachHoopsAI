@@ -573,8 +573,9 @@ Every `409` is ProblemDetails with the extensions `reason` and `currentSummary`
 ## Competition feeds (owner back office)
 
 Owner-managed mappings of a competition to a feed provider configured on the server.
-See `Docs/ADR-0012-competition-feed-mappings.md`. Nothing here contacts a provider:
-there is no provider integration yet.
+See `Docs/ADR-0012-competition-feed-mappings.md`. Only the read-only fixture preview
+contacts a provider (BALLDONTLIE, `Docs/ADR-0013-balldontlie-fixture-preview.md`); the
+mapping routes never do.
 
 **Owner access.** Every route below requires `Authorization: OwnerKey <key>`, where the
 SHA-256 of the key matches an entry in the API's `OwnerAccess:Owners` configuration. A
@@ -592,12 +593,18 @@ the existing coach endpoints stay open. An unhandled error on an owner route is 
 | `POST` | `/api/owner/competition-feeds` | `201` with the new mapping. Also: `200` if the same mapping already exists (a retry), `409 DuplicateMapping`, or `400` |
 | `PUT` | `/api/owner/competition-feeds/{id}` | `200` (also when nothing changed). Also: `409 MappingConflict`, `409 DuplicateMapping`, `400`, or `404` |
 | `PUT` | `/api/owner/competition-feeds/{id}/enabled` | `200` (also when already in that state). Also: `409 MappingConflict`, `409 ProviderNotConfigured`, `400`, or `404` |
+| `GET` | `/api/owner/competition-feeds/{id}/fixtures?date=yyyy-MM-dd` | `200` `FeedFixtureListResponse`: the provider's fixtures that day. Fixture preview: see below |
+| `GET` | `/api/owner/competition-feeds/{id}/fixtures/{fixtureId}` | `200` `FeedFixturePreviewResponse`: one fixture now. Fixture preview: see below |
 
 `FeedProviderResponse`: `id`, `displayName`, `connectionStatus`.
 
-- `connectionStatus` is `NoIntegration` (configured, but this server has no integration
-  for it; true of every provider today) or `NotConfigured` (no longer in the
-  configuration).
+- `connectionStatus`, derived from the configuration on every request (no request is sent
+  to the provider to decide it):
+  - `NoIntegration`: configured, but no integration is named for it.
+  - `CredentialsMissing`: an integration is configured, but no API key.
+  - `Ready`: integration and API key configured. A wrong key shows only when a preview is
+    asked for (`502 ProviderRejectedKey`).
+  - `NotConfigured`: no longer in the configuration.
 - The provider's endpoint and credentials are never returned.
 
 `CompetitionFeedMappingResponse` fields:
@@ -630,6 +637,46 @@ Every `409` is ProblemDetails with a `reason`. Nothing was written.
 | `DuplicateMapping` | Another mapping already maps this provider, external competition id and season | `existingMapping` |
 | `MappingConflict` | The mapping changed since `expectedVersion` | `currentMapping` |
 | `ProviderNotConfigured` | Enabling a mapping whose provider is not configured | `currentMapping` |
+
+### Fixture preview (read-only)
+
+Reads a mapping's provider now. Nothing is stored or imported, and the mapping need not be
+enabled. Today only BALLDONTLIE (`Integration: BallDontLie`) with the external
+competition id `nba` is supported.
+
+- `date` must be `yyyy-MM-dd` (else `400` on `Date`). The day is the provider's game date.
+- `fixtureId` must follow the identifier rule in `Docs/06-validation.md` (else `400` on
+  `FixtureId`). A BALLDONTLIE id is a number; any other value is `404 FixtureNotFound`
+  without a request to the provider.
+
+`FeedFixtureListResponse`: `date`, `retrievedUtc`, `fixtures` (by scheduled start).
+`FeedFixturePreviewResponse`: `retrievedUtc`, `fixture`. `retrievedUtc` is when the API
+read the provider's answer (Admin's "Last successful refresh").
+
+`FeedFixtureResponse` fields. `null` means the provider gave nothing usable, never zero:
+
+- `fixtureId`, `date`, `scheduledStartUtc`, `home` and `away` (`name`, `abbreviation`).
+- `homeScore`, `awayScore`: `null` until the game has started.
+- `period` (1-4, then 5+ for overtime; `null` before play) and `periodLabel` (`Q1`-`Q4`,
+  `OT1`, `OT2`, ...).
+- `clock`: the game clock (`m:ss`) only while in progress; `null` at halftime, between
+  periods, before play and at final.
+- `state`: `Scheduled`, `InProgress`, `Final`, `Postponed`, `Canceled`, `Delayed`,
+  `Suspended`, `Abandoned`, or `Unknown`. `providerStatus`: the provider's own status text.
+- `isSettled`: `true` for `Final`, `Postponed`, `Canceled`, `Abandoned`. Clients stop
+  polling then.
+
+Refusals are ProblemDetails with a `reason` and never include anything the provider sent:
+
+| Status | `reason` | Meaning |
+|---|---|---|
+| `404` (no body) | - | No such mapping |
+| `404` | `FixtureNotFound` | The provider has no such fixture |
+| `409` | `ProviderNotConfigured`, `NoIntegration`, `CredentialsMissing` | The mapping's provider cannot be used now |
+| `409` | `CompetitionNotSupported` | The integration does not serve this external competition id |
+| `429` | `ProviderRateLimited` | The provider's rate limit was reached. `Retry-After` header and `retryAfterSeconds`; no request is sent to the provider until then |
+| `502` | `ProviderRejectedKey` | The provider refused the configured key |
+| `502` | `ProviderUnavailable` | The provider failed, timed out, or sent an unreadable answer |
 
 ## Error Handling
 

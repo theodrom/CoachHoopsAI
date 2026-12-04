@@ -42,8 +42,8 @@ public class OwnerCompetitionFeedsControllerTests
         ExpectedVersion = expectedVersion
     };
 
-    private static OwnerCompetitionFeedsController Controller(FakeService service) =>
-        new(service, new CompetitionFeedMappingRequestValidator(), new CompetitionFeedEnabledRequestValidator())
+    private static OwnerCompetitionFeedsController Controller(FakeService service, FakePreview? preview = null) =>
+        new(service, new CompetitionFeedMappingRequestValidator(), new CompetitionFeedEnabledRequestValidator(), preview ?? new FakePreview())
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
@@ -179,6 +179,157 @@ public class OwnerCompetitionFeedsControllerTests
     {
         var result = await Controller(new FakeService()).SetEnabled(Guid.NewGuid(), new CompetitionFeedEnabledRequest());
         Assert.IsType<ValidationProblemDetails>(Assert.IsType<BadRequestObjectResult>(result.Result).Value);
+    }
+
+    // ---- Read-only fixture preview
+
+    private static FeedFixture Fixture(int? period = 3, string? clock = "5:21", int? home = 70, int? away = 68,
+        FeedFixtureState state = FeedFixtureState.InProgress) => new()
+    {
+        FixtureId = "1002",
+        Home = new FeedTeam("Houston Rockets", "HOU"),
+        Away = new FeedTeam("Phoenix Suns", "PHX"),
+        HomeScore = home,
+        AwayScore = away,
+        Period = period,
+        Clock = clock,
+        State = state,
+        ProviderStatus = state == FeedFixtureState.Final ? "Final" : "3rd Qtr"
+    };
+
+    [Fact]
+    public async Task Fixtures_NeedADate_AsYyyyMmDd()
+    {
+        var preview = new FakePreview();
+
+        var missing = await Controller(new FakeService(), preview).Fixtures(Guid.NewGuid(), null, default);
+        var wrong = await Controller(new FakeService(), preview).Fixtures(Guid.NewGuid(), "06/12/2026", default);
+
+        Assert.Contains("Date", Assert.IsType<ValidationProblemDetails>(Assert.IsType<BadRequestObjectResult>(missing.Result).Value).Errors.Keys);
+        Assert.IsType<BadRequestObjectResult>(wrong.Result);
+        Assert.Empty(preview.Calls);
+    }
+
+    [Fact]
+    public async Task Fixtures_ListsTheProvidersFixtures_WithTheRetrievalTime()
+    {
+        var retrieved = new DateTime(2026, 12, 6, 23, 0, 0, DateTimeKind.Utc);
+        var preview = new FakePreview { NextList = new(FixturePreviewStatus.Ok, [Fixture(null, null, null, null, FeedFixtureState.Scheduled)], retrieved) };
+        var id = Guid.NewGuid();
+
+        var result = await Controller(new FakeService(), preview).Fixtures(id, "2026-12-06", default);
+
+        var body = Assert.IsType<FeedFixtureListResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal(new DateOnly(2026, 12, 6), body.Date);
+        Assert.Equal(retrieved, body.RetrievedUtc);
+        var fixture = Assert.Single(body.Fixtures);
+        Assert.Null(fixture.HomeScore);
+        Assert.Null(fixture.PeriodLabel);
+        Assert.Equal("Scheduled", fixture.State);
+        Assert.Equal($"list {id} 2026-12-06", Assert.Single(preview.Calls));
+    }
+
+    [Theory]
+    [InlineData(3, "Q3")]
+    [InlineData(4, "Q4")]
+    [InlineData(5, "OT1")]
+    [InlineData(6, "OT2")]
+    public async Task Fixture_ReturnsTheFollowedFixture_WithAPeriodLabel(int period, string label)
+    {
+        var preview = new FakePreview { NextGet = new(FixturePreviewStatus.Ok, Fixture(period), DateTime.UtcNow) };
+
+        var result = await Controller(new FakeService(), preview).Fixture(Guid.NewGuid(), "1002", default);
+
+        var body = Assert.IsType<FeedFixturePreviewResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal(label, body.Fixture.PeriodLabel);
+        Assert.Equal("5:21", body.Fixture.Clock);
+        Assert.Equal((68, 70), (body.Fixture.AwayScore!.Value, body.Fixture.HomeScore!.Value));
+        Assert.False(body.Fixture.IsSettled);
+    }
+
+    [Fact]
+    public async Task Fixture_AFinalFixture_IsSettled()
+    {
+        var preview = new FakePreview { NextGet = new(FixturePreviewStatus.Ok, Fixture(4, null, 101, 98, FeedFixtureState.Final), DateTime.UtcNow) };
+
+        var body = (FeedFixturePreviewResponse)((OkObjectResult)(await Controller(new FakeService(), preview).Fixture(Guid.NewGuid(), "1002", default)).Result!).Value!;
+
+        Assert.True(body.Fixture.IsSettled);
+        Assert.Equal("Final", body.Fixture.State);
+    }
+
+    [Theory]
+    [InlineData("1/2")]
+    [InlineData("x?y=1")]
+    [InlineData(" ")]
+    public async Task Fixture_AnIdThatIsNotAnIdentifier_Is400(string fixtureId)
+    {
+        var preview = new FakePreview();
+        var result = await Controller(new FakeService(), preview).Fixture(Guid.NewGuid(), fixtureId, default);
+
+        Assert.IsType<BadRequestObjectResult>(result.Result);
+        Assert.Empty(preview.Calls);
+    }
+
+    [Fact]
+    public async Task Fixture_RateLimited_Is429_WithRetryAfter()
+    {
+        var preview = new FakePreview { NextGet = new(FixturePreviewStatus.RateLimited, RetryAfter: TimeSpan.FromSeconds(41.2)) };
+        var controller = Controller(new FakeService(), preview);
+
+        var result = await controller.Fixture(Guid.NewGuid(), "1002", default);
+
+        var obj = Assert.IsType<ObjectResult>(result.Result);
+        Assert.Equal(StatusCodes.Status429TooManyRequests, obj.StatusCode);
+        var problem = Assert.IsType<ProblemDetails>(obj.Value);
+        Assert.Equal("ProviderRateLimited", problem.Extensions["reason"]);
+        Assert.Equal(42, problem.Extensions["retryAfterSeconds"]);
+        Assert.Equal("42", controller.Response.Headers.RetryAfter.ToString());
+    }
+
+    [Theory]
+    [InlineData(FixturePreviewStatus.FixtureNotFound, 404, "FixtureNotFound")]
+    [InlineData(FixturePreviewStatus.ProviderRejectedKey, 502, "ProviderRejectedKey")]
+    [InlineData(FixturePreviewStatus.ProviderUnavailable, 502, "ProviderUnavailable")]
+    [InlineData(FixturePreviewStatus.ProviderNotConfigured, 409, "ProviderNotConfigured")]
+    [InlineData(FixturePreviewStatus.NoIntegration, 409, "NoIntegration")]
+    [InlineData(FixturePreviewStatus.CredentialsMissing, 409, "CredentialsMissing")]
+    [InlineData(FixturePreviewStatus.CompetitionNotSupported, 409, "CompetitionNotSupported")]
+    public async Task Fixture_Refusals_AreProblemsWithAReason(FixturePreviewStatus status, int code, string reason)
+    {
+        var preview = new FakePreview { NextGet = new(status) };
+
+        var result = await Controller(new FakeService(), preview).Fixture(Guid.NewGuid(), "1002", default);
+
+        var obj = Assert.IsType<ObjectResult>(result.Result);
+        Assert.Equal(code, obj.StatusCode);
+        Assert.Equal(reason, Assert.IsType<ProblemDetails>(obj.Value).Extensions["reason"]);
+    }
+
+    [Fact]
+    public async Task Fixture_MappingNotFound_Is404()
+    {
+        var preview = new FakePreview { NextGet = new(FixturePreviewStatus.MappingNotFound) };
+        Assert.IsType<NotFoundResult>((await Controller(new FakeService(), preview).Fixture(Guid.NewGuid(), "1002", default)).Result);
+    }
+
+    private sealed class FakePreview : ICompetitionFeedPreviewService
+    {
+        public List<string> Calls { get; } = [];
+        public FixturePreviewResult<IReadOnlyList<FeedFixture>> NextList { get; set; } = new(FixturePreviewStatus.ProviderUnavailable);
+        public FixturePreviewResult<FeedFixture> NextGet { get; set; } = new(FixturePreviewStatus.ProviderUnavailable);
+
+        public Task<FixturePreviewResult<IReadOnlyList<FeedFixture>>> ListFixturesAsync(Guid mappingId, DateOnly date, CancellationToken cancellationToken = default)
+        {
+            Calls.Add($"list {mappingId} {date:yyyy-MM-dd}");
+            return Task.FromResult(NextList);
+        }
+
+        public Task<FixturePreviewResult<FeedFixture>> GetFixtureAsync(Guid mappingId, string fixtureId, CancellationToken cancellationToken = default)
+        {
+            Calls.Add($"get {mappingId} {fixtureId}");
+            return Task.FromResult(NextGet);
+        }
     }
 
     private sealed class FakeService : ICompetitionFeedMappingService

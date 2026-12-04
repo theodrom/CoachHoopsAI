@@ -51,6 +51,8 @@ It coordinates rule evaluation, diagnostics calculation, rules profile resolutio
   - A change that changes nothing is `Unchanged`. Disabling is always allowed; enabling needs a configured provider.
   - `ConnectionStatusOf` gives the provider's side, separately from a mapping's `Enabled`.
 
+- CompetitionFeedPreviewService *(fixture preview; ADR-0013)* reads fixtures through a mapping's provider, read-only. It resolves the mapping, then the provider in the catalog, then the `IFeedFixtureClient` for the provider's integration. `MappingNotFound`, `ProviderNotConfigured`, `NoIntegration` and `CredentialsMissing` are returned before any provider request. The client's answer becomes `Ok` (stamped with `RetrievedUtc`), `CompetitionNotSupported`, `FixtureNotFound`, `RateLimited` (with the wait), `ProviderRejectedKey` or `ProviderUnavailable`. The mapping need not be enabled. Nothing is stored.
+
 ### Rules
 
 - IRulesProfileProvider
@@ -84,7 +86,8 @@ It coordinates rule evaluation, diagnostics calculation, rules profile resolutio
 - *(Guided stretch review)* `IStretchReviewService` and `IStretchReviewRepository` (implemented by `StretchReviewRepository`; `UpdateAsync` writes only from the expected version) with `StretchReviewResults.cs`: `StretchReviewSave`, `StretchReviewSaveResult`/`StretchReviewSaveStatus`, `StretchReviewPairResult`/`StretchReviewPairStatus`, `StretchCurrentEvidence`, `StretchEvidenceStatus`, `StretchReviewListItem`, `StretchReviewWriteStatus`
 
 - *(Post-game summary)* `IGameSummaryService` and `IGameSummaryRepository` (implemented by `GameSummaryRepository`) with `GameSummaryResults.cs`: `GameSummaryState`, `GameSummaryStatus`, `GameSummarySaveResult`/`GameSummarySaveStatus`, `GameSummaryWriteStatus`
-- *(Competition feeds)* `ICompetitionFeedMappingService`, `ICompetitionFeedMappingRepository` (implemented by `CompetitionFeedMappingRepository`; `UpdateAsync` writes only from the expected version), and `ICompetitionFeedProviderCatalog` (implemented by Infrastructure's `ConfiguredFeedProviderCatalog`), with `CompetitionFeedResults.cs`: `FeedProvider`, `CompetitionFeedSaveResult`/`CompetitionFeedSaveStatus`, `CompetitionFeedWriteStatus`
+- *(Competition feeds)* `ICompetitionFeedMappingService`, `ICompetitionFeedMappingRepository` (implemented by `CompetitionFeedMappingRepository`; `UpdateAsync` writes only from the expected version), and `ICompetitionFeedProviderCatalog` (implemented by Infrastructure's `ConfiguredFeedProviderCatalog`), with `CompetitionFeedResults.cs`: `FeedProvider` (with its `Integration` name), `CompetitionFeedSaveResult`/`CompetitionFeedSaveStatus`, `CompetitionFeedWriteStatus`
+- *(Fixture preview)* `ICompetitionFeedPreviewService`, `IFeedFixtureClient` (implemented by Infrastructure's `BallDontLieClient`), with `FeedFixtures.cs`: `FeedFixture` (scores, period and clock `null` when unknown), `FeedTeam`, `FeedFixtureState`, `FeedFetch<T>`/`FeedFetchStatus`, `FixturePreviewResult<T>`/`FixturePreviewStatus`
 ---
 
 ## Design Principles

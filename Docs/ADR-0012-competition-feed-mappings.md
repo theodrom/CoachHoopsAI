@@ -160,6 +160,11 @@ should be retired.
 
 ## What is needed to connect the first provider
 
+*Update (2026-12-04):* the first provider, BALLDONTLIE, is connected for a read-only
+fixture preview. Its configuration (`Integration`, `ApiKey`), the `CredentialsMissing` and
+`Ready` connection statuses, and the preview are in ADR-0013. The list below is kept as
+written for this slice.
+
 None of the following exists in the repository, so this slice adds no integration and
 no fixture preview. The page says so. To connect a first provider we need:
 

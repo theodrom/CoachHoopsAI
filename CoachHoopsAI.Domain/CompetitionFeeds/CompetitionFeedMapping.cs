@@ -60,7 +60,16 @@ namespace CoachHoopsAI.Domain.CompetitionFeeds
 
         // The mapping names a provider that is not in the server's configuration (it was
         // removed or renamed there).
-        NotConfigured
+        NotConfigured,
+
+        // The provider has integration code, but its credentials are not configured on the
+        // server, so it is never contacted.
+        CredentialsMissing,
+
+        // The provider has integration code and credentials on the server. It is contacted
+        // only on an owner's request (the read-only fixture preview). "Ready" says nothing
+        // about whether the provider answers; each preview reports that.
+        Ready
     }
 
     public static partial class CompetitionFeedRules
@@ -80,6 +89,10 @@ namespace CoachHoopsAI.Domain.CompetitionFeeds
         // a request a future integration builds from it (which must still escape it).
         public static bool IsValidExternalCompetitionId(string? value) =>
             value is { Length: > 0 and <= ExternalCompetitionIdMaxLength } && ExternalIdPattern().IsMatch(value);
+
+        // A provider's fixture (game) id, as passed to the fixture preview: the same
+        // identifier rule as an external competition id.
+        public static bool IsValidFixtureId(string? value) => IsValidExternalCompetitionId(value);
 
         [GeneratedRegex("^[a-z0-9][a-z0-9-]*$", RegexOptions.CultureInvariant)]
         private static partial Regex ProviderIdPattern();

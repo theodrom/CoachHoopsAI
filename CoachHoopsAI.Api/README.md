@@ -147,9 +147,10 @@ Inconsistent recorded data (a decreasing score or count) is a `200` with the aff
 `OwnerController` and `OwnerCompetitionFeedsController` manage competition feed mappings.
 Both require the `Owner` policy: `Authorization: OwnerKey <key>`, checked by
 `Authorization/OwnerKeyAuthenticationHandler` against `OwnerAccess:Owners`. Without a
-recognised key the answer is `401`. No other controller uses this policy. Nothing here
-contacts a provider. See `Docs/ADR-0012-competition-feed-mappings.md` and
-`Docs/02-api-contracts.md` ("Competition feeds").
+recognised key the answer is `401`. No other controller uses this policy. Only the
+fixture preview contacts a provider (BALLDONTLIE). See
+`Docs/ADR-0012-competition-feed-mappings.md`, `Docs/ADR-0013-balldontlie-fixture-preview.md`
+and `Docs/02-api-contracts.md` ("Competition feeds").
 
 | Method | Route | Result |
 |---|---|---|
@@ -159,6 +160,8 @@ contacts a provider. See `Docs/ADR-0012-competition-feed-mappings.md` and
 | `POST` | `/api/owner/competition-feeds` | `201`; `200` for a repeated identical add; `409 DuplicateMapping` (`existingMapping`); `400` |
 | `PUT` | `/api/owner/competition-feeds/{id}` | `200`; `409 MappingConflict` (`currentMapping`) or `DuplicateMapping`; `400`; `404` |
 | `PUT` | `/api/owner/competition-feeds/{id}/enabled` | `200`; `409 MappingConflict` or `ProviderNotConfigured` (`currentMapping`); `400`; `404` |
+| `GET` | `/api/owner/competition-feeds/{id}/fixtures?date=yyyy-MM-dd` | `200` the provider's fixtures that day; `400`; `404`; `409` (`ProviderNotConfigured`, `NoIntegration`, `CredentialsMissing`, `CompetitionNotSupported`); `429 ProviderRateLimited` (`Retry-After`); `502` |
+| `GET` | `/api/owner/competition-feeds/{id}/fixtures/{fixtureId}` | `200` one fixture with `retrievedUtc`; `404 FixtureNotFound`; otherwise as above |
 
 ## Validation
 
@@ -199,8 +202,14 @@ Competition feeds:
   environment; ADR-0012 shows how to generate a key. Empty (the default) means every owner
   endpoint answers `401`.
 - `CompetitionFeeds:Providers`: the feed providers owners can map to, keyed by provider id,
-  as `{ "DisplayName", "BaseUrl" }`.
-  - `BaseUrl` is optional; when set it must be an absolute https URL. An invalid entry
+  as `{ "DisplayName", "BaseUrl", "Integration", "ApiKey" }`.
+  - `BaseUrl` is optional; when set it must be an absolute https URL (http only on a
+    loopback host). `Integration` (`BallDontLie`) needs a `BaseUrl`. An invalid entry
     stops the API at startup.
-  - Provider credentials go in user secrets or the environment, never in
-    `appsettings.json`. No integration reads them yet.
+  - `appsettings.json` ships `balldontlie` (`https://api.balldontlie.io`, `BallDontLie`)
+    without a key. The key goes in user secrets or the environment, never in
+    `appsettings.json`:
+    `dotnet user-secrets set "CompetitionFeeds:Providers:balldontlie:ApiKey" "<key>" --project CoachHoopsAI.Api`.
+  - `Program.cs` registers `BallDontLieClient` as a typed `HttpClient` (10 s timeout, no
+    redirects, default HTTP logging removed), the singleton `FeedRateLimitGate`, and
+    `CompetitionFeedPreviewService`.

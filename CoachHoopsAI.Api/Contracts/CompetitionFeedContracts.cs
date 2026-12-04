@@ -111,3 +111,84 @@ namespace CoachHoopsAI.Api.Contracts
         }
     }
 }
+
+namespace CoachHoopsAI.Api.Contracts
+{
+    // Read-only fixture preview (BALLDONTLIE first). Never contains a credential or an
+    // endpoint. Unknown values are null, never 0.
+    public sealed class FeedFixtureResponse
+    {
+        public string FixtureId { get; init; } = "";
+        public DateOnly? Date { get; init; }
+        public DateTime? ScheduledStartUtc { get; init; }
+        public FeedTeamResponse Home { get; init; } = new();
+        public FeedTeamResponse Away { get; init; } = new();
+
+        // Null before play (providers report 0-0 then).
+        public int? HomeScore { get; init; }
+        public int? AwayScore { get; init; }
+
+        // 1-4 quarters, 5+ overtime; null before play. PeriodLabel: "Q3", "OT1", or null.
+        public int? Period { get; init; }
+        public string? PeriodLabel { get; init; }
+
+        // The game clock in the period ("3:44"), or null when the provider gives none.
+        public string? Clock { get; init; }
+
+        // Scheduled | InProgress | Final | Postponed | Canceled | Delayed | Suspended | Abandoned | Unknown
+        public string State { get; init; } = "";
+
+        // The provider's own status text ("7:00 pm ET", "3rd Qtr", "Halftime", "Final").
+        public string ProviderStatus { get; init; } = "";
+
+        // No further change is expected (final, postponed, canceled, abandoned): stop polling.
+        public bool IsSettled { get; init; }
+    }
+
+    public sealed class FeedTeamResponse
+    {
+        public string Name { get; init; } = "";
+        public string Abbreviation { get; init; } = "";
+    }
+
+    public sealed class FeedFixtureListResponse
+    {
+        public DateOnly Date { get; init; }
+
+        // When this server got the provider's answer.
+        public DateTime RetrievedUtc { get; init; }
+        public List<FeedFixtureResponse> Fixtures { get; init; } = [];
+    }
+
+    public sealed class FeedFixturePreviewResponse
+    {
+        // When this server got the provider's answer: the preview's last successful refresh.
+        public DateTime RetrievedUtc { get; init; }
+        public FeedFixtureResponse Fixture { get; init; } = new();
+    }
+
+    public static class FeedFixtureMappings
+    {
+        public static FeedFixtureResponse ToResponse(this CoachHoopsAI.Application.Models.FeedFixture f) => new()
+        {
+            FixtureId = f.FixtureId,
+            Date = f.Date,
+            ScheduledStartUtc = f.ScheduledStartUtc,
+            Home = new FeedTeamResponse { Name = f.Home.Name, Abbreviation = f.Home.Abbreviation },
+            Away = new FeedTeamResponse { Name = f.Away.Name, Abbreviation = f.Away.Abbreviation },
+            HomeScore = f.HomeScore,
+            AwayScore = f.AwayScore,
+            Period = f.Period,
+            PeriodLabel = f.Period switch
+            {
+                null => null,
+                <= 4 => $"Q{f.Period}",
+                _ => $"OT{f.Period - 4}"
+            },
+            Clock = f.Clock,
+            State = f.State.ToString(),
+            ProviderStatus = f.ProviderStatus,
+            IsSettled = f.IsSettled
+        };
+    }
+}

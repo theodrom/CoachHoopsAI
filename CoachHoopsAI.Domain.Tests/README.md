@@ -67,7 +67,7 @@ Unit tests for `CoachHoopsAI.Domain` - the rules engine and the `GameFormat`/`Ga
   scores, team names, an observation), and does not run fields together; a draft
   recognizes the same save after normalization; `ForPair` gives the same evidence as
   the comparison plus the observations, in either order.
-- `CompetitionFeeds/CompetitionFeedRulesTests` *(competition feeds)*: the provider id and external competition id rules (a URL, slash, space, `?`, `#`, `%`, `@` or backslash is refused) and `CompetitionFeedMappingDetails.Normalized()`.
+- `CompetitionFeeds/CompetitionFeedRulesTests` *(competition feeds)*: the provider id and external competition id rules (a URL, slash, space, `?`, `#`, `%`, `@` or backslash is refused) `CompetitionFeedMappingDetails.Normalized()`, and `IsValidFixtureId`.
 
 ## Testing boundary
 

@@ -93,7 +93,12 @@ It allows users to:
     - Field errors from the API are shown under each field.
     - On a duplicate, the stored mapping is named and the form keeps the input.
     - On a stale edit ("changed since you opened it"), the stored version is shown and the input is kept; **Save** then applies it to the version shown.
-  - **Fixture preview**: none yet. The page says that no provider integration is available.
+  - **Fixture preview** (read-only; `Docs/ADR-0013-balldontlie-fixture-preview.md`). A mapping whose provider is **Ready** has **Preview fixtures**. Without one, the page says that no provider is ready.
+    - Pick the provider's game date and **Find fixtures**: the day's games (start, teams, status, score). **Follow** one to show its teams, score, quarter, clock (or "not available"), status, and **Last successful refresh** (the time the API read the provider).
+    - Scores show "-" before play, never 0. A scheduled game reads "Scheduled, starts ... UTC".
+    - Polls once every 20 s while followed. On a rate limit (`429`) it waits at least the API's `Retry-After` and keeps the last good data. It stops at a settled state (final, postponed, canceled, abandoned), on **Stop following** (shown only while polling), **Close preview**, sign-out, leaving the page, or an error a retry cannot fix.
+    - Nothing is saved. Checkpoints stay manual; the panel links to the games list.
+    - `CompetitionFeedsApiClient.FindFixturesAsync`/`GetFixtureAsync` return an outcome (ok, rate limited with the wait, refused with the API's `reason`, or failed). They read ProblemDetails only for `404`, `409`, `429` and `502`; any other failure is a generic "API error" without a body.
 - **API Integration**: Uses `IAnalysisApiClient`, `IGameSessionApiClient`, `IGameCheckpointApiClient`, `IGameReviewApiClient`, `IGameObservationApiClient`, `IStretchReviewApiClient`, and `IGameSummaryApiClient` to call the backend. `IStretchReviewApiClient.SaveAsync` returns an outcome (saved; the API's 409 `reason` with its `currentDraft`/`currentEvidence`/`missingCheckpointIds`; or uncertain, when no usable response arrived) instead of throwing. A `409` `ProblemDetails` becomes `ApiConflictException`, carrying the existing checkpoint when the API names one.
 - **Blazor Server**: Real-time UI updates, no client-side build required
 

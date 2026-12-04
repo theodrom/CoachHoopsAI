@@ -28,9 +28,17 @@ code-shaped identifier per tag, independent of what the prompt actually
 transmitted for it.
 
 - `CompetitionFeeds/ConfiguredFeedProviderCatalogTests` *(competition feeds)*:
-  - providers listed by name, as `NoIntegration`, with no endpoint exposed;
+  - providers listed by name, with no endpoint exposed;
+  - the status from the configuration: `NoIntegration`, `CredentialsMissing`, `Ready`;
   - a provider added to the configuration available without a restart;
-  - the startup validator refusing a bad id, a missing name, a non-https or user-info `BaseUrl`, and a `file:` URL.
+  - the startup validator refusing a bad id, a missing name, a non-https, user-info or query `BaseUrl`, a `file:` URL, an unknown integration, and an integration without a `BaseUrl`, and accepting `http` on loopback.
+- `CompetitionFeeds/BallDontLieClientTests` *(fixture preview)*, against a scripted `HttpMessageHandler`, a manual clock, and a capturing logger - **no real BALLDONTLIE calls**:
+  - the request URL, host, and the raw key in `Authorization`;
+  - state, score, period and clock mapping (before play, in progress, halftime, final; state derived without `status_state`);
+  - `429`: the provider blocked for `Retry-After`, or 60 s without it, capped, with no request sent meanwhile;
+  - a refused key, other provider errors, unreadable answers, network errors and timeouts;
+  - a missing key, an unsupported competition, an invalid game id, and an unknown provider, all without a request;
+  - the key never in a log.
 
 ## Testing boundary
 

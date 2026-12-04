@@ -19,26 +19,36 @@ It allows CoachHoopsAI to integrate with external systems without affecting core
 
 ---
 
-## Competition feeds (configuration only)
+## Competition feeds
 
 `CompetitionFeeds/` holds the provider configuration for owner-managed competition feed
-mappings (see `Docs/ADR-0012-competition-feed-mappings.md`). There is **no provider
-integration yet**: nothing here contacts a provider or reads a credential.
+mappings (`Docs/ADR-0012-competition-feed-mappings.md`) and the first provider integration,
+a read-only BALLDONTLIE fixture preview (`Docs/ADR-0013-balldontlie-fixture-preview.md`).
 
 - `CompetitionFeedsOptions` binds the `CompetitionFeeds:Providers` section, keyed by
-  provider id, with `DisplayName` and an optional `BaseUrl`.
+  provider id: `DisplayName`, optional `BaseUrl`, optional `Integration` (one of
+  `FeedIntegrations.Names`: `BallDontLie`), and optional `ApiKey` (user secrets or the
+  environment only).
 - `CompetitionFeedsOptionsValidator` runs at startup. It refuses an invalid provider id,
-  a missing display name, or a `BaseUrl` that is not an absolute `https` URL without user
-  info.
+  a missing display name, a `BaseUrl` that is not `https` (or `http` on loopback) or has
+  user info, a query or a fragment, an unknown integration, and an integration without a
+  `BaseUrl`.
 - `ConfiguredFeedProviderCatalog` implements `ICompetitionFeedProviderCatalog`.
   - It re-reads the configuration on every call (`IOptionsMonitor`), so a new provider
     needs no release.
-  - It exposes only each provider's id, display name, and connection status
-    (`NoIntegration` for all of them today), never the endpoint.
-
-A first integration would live here: a typed `HttpClient` pinned to the configured
-`BaseUrl`, with credentials from user secrets or the environment and the external
-competition id escaped as a path segment.
+  - It exposes each provider's id, display name, connection status (`NoIntegration`,
+    `CredentialsMissing` or `Ready`, from the configuration), and integration name, never
+    the endpoint or the key.
+- `BallDontLie/BallDontLieClient` implements `IFeedFixtureClient` (typed `HttpClient`).
+  - `GET {BaseUrl}/v1/games?dates[]=...&per_page=100` and `GET {BaseUrl}/v1/games/{id}`,
+    for the external competition id `nba` only. Game ids must be numeric; otherwise
+    nothing is sent.
+  - Sends the key as `Authorization: <key>`, only to the configured host. It never logs
+    the key; a network failure logs only the exception type.
+  - Maps `404`, `429`, `401`/`403`, and any other failure to `FeedFetchStatus`. Scores are
+    `null` before play, and the clock only while in progress in `m:ss` form.
+- `FeedRateLimitGate` (singleton) blocks a provider after a `429` for `Retry-After`, or
+  60 s, capped at 5 minutes. No request is sent while it is blocked.
 
 ---
 

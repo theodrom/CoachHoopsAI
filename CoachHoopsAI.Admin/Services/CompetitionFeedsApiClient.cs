@@ -19,7 +19,30 @@ public interface ICompetitionFeedsApiClient
     Task<CompetitionFeedSaveOutcome> UpdateAsync(Guid id, CompetitionFeedMappingRequestDto request, CancellationToken cancellationToken = default);
 
     Task<CompetitionFeedSaveOutcome> SetEnabledAsync(Guid id, bool enabled, int expectedVersion, CancellationToken cancellationToken = default);
+
+    /// <summary>Read-only: the provider's fixtures on a date, for the mapping's competition.</summary>
+    Task<FixturePreviewOutcome<FeedFixtureListDto>> FindFixturesAsync(Guid mappingId, DateOnly date, CancellationToken cancellationToken = default);
+
+    /// <summary>Read-only: one fixture, as the provider reports it now.</summary>
+    Task<FixturePreviewOutcome<FeedFixturePreviewDto>> GetFixtureAsync(Guid mappingId, string fixtureId, CancellationToken cancellationToken = default);
 }
+
+public enum FixturePreviewOutcomeKind
+{
+    Ok,
+
+    // The provider's rate limit applies; RetryAfter says when to ask again.
+    RateLimited,
+
+    // The API answered with a reason (no integration, key missing or refused, fixture not
+    // found, provider unavailable...). Message is the API's title and detail.
+    Refused,
+
+    // Unexpected failure (or no response): Message is generic, never a response body.
+    Failed
+}
+
+public sealed record FixturePreviewOutcome<T>(FixturePreviewOutcomeKind Kind, string Message, T? Value = default, TimeSpan? RetryAfter = null, string? Reason = null);
 
 public enum CompetitionFeedSaveOutcomeKind
 {
@@ -93,6 +116,64 @@ public sealed class CompetitionFeedsApiClient(HttpClient http, OwnerSession sess
         await ReadOutcomeAsync(
             await SendAsync(HttpMethod.Put, $"{BasePath}/{id}/enabled", new { enabled, expectedVersion }, cancellationToken),
             cancellationToken);
+
+    public Task<FixturePreviewOutcome<FeedFixtureListDto>> FindFixturesAsync(Guid mappingId, DateOnly date, CancellationToken cancellationToken = default) =>
+        ReadPreviewAsync<FeedFixtureListDto>($"{BasePath}/{mappingId}/fixtures?date={date:yyyy-MM-dd}", cancellationToken);
+
+    public Task<FixturePreviewOutcome<FeedFixturePreviewDto>> GetFixtureAsync(Guid mappingId, string fixtureId, CancellationToken cancellationToken = default) =>
+        ReadPreviewAsync<FeedFixturePreviewDto>($"{BasePath}/{mappingId}/fixtures/{Uri.EscapeDataString(fixtureId)}", cancellationToken);
+
+    private async Task<FixturePreviewOutcome<T>> ReadPreviewAsync<T>(string path, CancellationToken cancellationToken)
+    {
+        HttpResponseMessage resp;
+        try
+        {
+            resp = await SendAsync(HttpMethod.Get, path, null, cancellationToken);
+        }
+        catch (ApiClientException)
+        {
+            return new(FixturePreviewOutcomeKind.Failed, "No response from the API.");
+        }
+
+        using (resp)
+        {
+            if (resp.IsSuccessStatusCode)
+            {
+                try
+                {
+                    var value = await resp.Content.ReadFromJsonAsync<T>(cancellationToken);
+                    return value is null
+                        ? new(FixturePreviewOutcomeKind.Failed, "The API returned no data.")
+                        : new(FixturePreviewOutcomeKind.Ok, "", value);
+                }
+                catch (System.Text.Json.JsonException)
+                {
+                    return new(FixturePreviewOutcomeKind.Failed, "The API's answer could not be read.");
+                }
+            }
+
+            var problem = (int)resp.StatusCode is 404 or 409 or 429 or 502
+                ? await TryReadAsync<ProblemDto>(resp, cancellationToken)
+                : null;
+
+            if (resp.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                var seconds = problem?.RetryAfterSeconds
+                    ?? (resp.Headers.RetryAfter?.Delta is { } d ? (int)Math.Ceiling(d.TotalSeconds) : 60);
+                return new(FixturePreviewOutcomeKind.RateLimited, $"{problem?.Title ?? "The provider's rate limit was reached."} {problem?.Detail}".Trim(),
+                    default, TimeSpan.FromSeconds(Math.Max(1, seconds)), problem?.Reason);
+            }
+
+            if (problem?.Reason is { } reason)
+                return new(FixturePreviewOutcomeKind.Refused, $"{problem.Title} {problem.Detail}".Trim(), default, null, reason);
+
+            if (resp.StatusCode == HttpStatusCode.NotFound)
+                return new(FixturePreviewOutcomeKind.Refused, "The mapping no longer exists.", default, null, "MappingNotFound");
+
+            // Never the response body (see ReadOutcomeAsync).
+            return new(FixturePreviewOutcomeKind.Failed, $"API error: {(int)resp.StatusCode} {resp.ReasonPhrase}.");
+        }
+    }
 
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
     {
@@ -179,5 +260,6 @@ public sealed class CompetitionFeedsApiClient(HttpClient http, OwnerSession sess
         public Dictionary<string, string[]>? Errors { get; init; }
         public CompetitionFeedMappingDto? ExistingMapping { get; init; }
         public CompetitionFeedMappingDto? CurrentMapping { get; init; }
+        public int? RetryAfterSeconds { get; init; }
     }
 }

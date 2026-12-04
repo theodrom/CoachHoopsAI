@@ -165,5 +165,14 @@ Owner endpoints only (`/api/owner/competition-feeds`). See
   (`CompetitionFeedsOptionsValidator`).
   - Each provider id follows the `ProviderId` rule.
   - `DisplayName` is required.
-  - `BaseUrl`, when set, must be an absolute `https` URL without user info.
+  - `BaseUrl`, when set, must be an absolute `https` URL (or `http` on a loopback host,
+    for a local stand-in) without user info, query or fragment.
+  - `Integration`, when set, must be a known integration (`BallDontLie`) and needs a
+    `BaseUrl`. `ApiKey` is optional; without it the status is `CredentialsMissing`.
   - A failing entry stops the API from starting.
+- Fixture preview (ADR-0013), checked by `OwnerCompetitionFeedsController`:
+  - `date`: required, exactly `yyyy-MM-dd`, else `400` keyed `Date`.
+  - `fixtureId`: the same identifier rule as `ExternalCompetitionId`
+    (`CompetitionFeedRules.IsValidFixtureId`), else `400` keyed `FixtureId`.
+  - `BallDontLieClient` also requires a numeric game id (`^\d{1,18}$`); anything else is
+    answered as not found without a request to the provider.

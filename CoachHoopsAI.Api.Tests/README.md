@@ -95,7 +95,7 @@ FluentValidation validators.
     - `OwnerKeyAuthenticationHandler` on a bare `HttpContext`: success with the owner role, failure for an unknown key, no result for another scheme or no header, and a `401` challenge;
     - that both owner controllers require the `Owner` policy with no anonymous action, and that no other controller uses it.
   - `Validators/CompetitionFeedValidatorTests`: URLs and path characters refused as external ids, and the required and length rules.
-  - `Controllers/OwnerCompetitionFeedsControllerTests`: each outcome's status and `409` body, and providers returned without an endpoint.
+  - `Controllers/OwnerCompetitionFeedsControllerTests`: each outcome's status and `409` body, and providers returned without an endpoint. For the fixture preview: date and fixture-id validation (`400`), the list and one fixture (period labels `Q1`-`Q4`, `OT1`), `429` with `Retry-After` and `retryAfterSeconds`, each refusal's status and `reason`, and an unknown mapping `404`.
   - `Host/OwnerRouteErrorResponseTests`: through the real pipeline in Development, an unexpected failure on an owner route is a generic `500` that contains neither the key nor the request headers (see "Testing boundary").
 
 ## Testing boundary

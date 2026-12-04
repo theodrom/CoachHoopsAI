@@ -50,6 +50,47 @@ public class ConfiguredFeedProviderCatalogTests
     }
 
     [Fact]
+    public void Status_ComesFromTheConfiguration_NoIntegration_CredentialsMissing_OrReady()
+    {
+        var options = new CompetitionFeedsOptions
+        {
+            Providers =
+            {
+                ["plain-feed"] = new CompetitionFeedProviderOptions { DisplayName = "A plain" },
+                ["keyless-feed"] = new CompetitionFeedProviderOptions { DisplayName = "B keyless", BaseUrl = "https://b.example", Integration = FeedIntegrations.BallDontLie },
+                ["ready-feed"] = new CompetitionFeedProviderOptions { DisplayName = "C ready", BaseUrl = "https://c.example", Integration = FeedIntegrations.BallDontLie, ApiKey = "synthetic" }
+            }
+        };
+
+        var providers = new ConfiguredFeedProviderCatalog(new MutableMonitor(options)).Providers;
+
+        Assert.Equal(
+            [("plain-feed", ProviderConnectionStatus.NoIntegration, (string?)null),
+             ("keyless-feed", ProviderConnectionStatus.CredentialsMissing, FeedIntegrations.BallDontLie),
+             ("ready-feed", ProviderConnectionStatus.Ready, FeedIntegrations.BallDontLie)],
+            providers.Select(p => (p.Id, p.ConnectionStatus, p.Integration)));
+        Assert.DoesNotContain(typeof(Application.Models.FeedProvider).GetProperties(), p => p.Name.Contains("Key"));
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:5201")]
+    [InlineData("http://localhost:5201/")]
+    public void Validator_AllowsPlainHttp_OnlyOnALoopbackHost(string baseUrl)
+    {
+        Assert.True(new CompetitionFeedsOptionsValidator().Validate(null, Options(("stub-feed", "Stub", baseUrl))).Succeeded);
+    }
+
+    [Fact]
+    public void Validator_RefusesAnUnknownIntegration_OrOneWithoutAnEndpoint()
+    {
+        var unknown = new CompetitionFeedsOptions { Providers = { ["x-feed"] = new() { DisplayName = "X", BaseUrl = "https://x.example", Integration = "Nope" } } };
+        var noEndpoint = new CompetitionFeedsOptions { Providers = { ["y-feed"] = new() { DisplayName = "Y", Integration = FeedIntegrations.BallDontLie } } };
+
+        Assert.True(new CompetitionFeedsOptionsValidator().Validate(null, unknown).Failed);
+        Assert.True(new CompetitionFeedsOptionsValidator().Validate(null, noEndpoint).Failed);
+    }
+
+    [Fact]
     public void Validator_AcceptsAnHttpsEndpoint_OrNone()
     {
         var result = new CompetitionFeedsOptionsValidator().Validate(null,
@@ -64,6 +105,7 @@ public class ConfiguredFeedProviderCatalogTests
     [InlineData("sample-feed", "Sample", "api.sample.example")]
     [InlineData("sample-feed", "Sample", "https://user:secret@api.sample.example")]
     [InlineData("sample-feed", "Sample", "file:///c:/feeds")]
+    [InlineData("sample-feed", "Sample", "https://api.sample.example/?key=x")]
     public void Validator_RefusesUnsafeOrIncompleteEntries(string id, string name, string? baseUrl)
     {
         var result = new CompetitionFeedsOptionsValidator().Validate(null, Options((id, name, baseUrl)));

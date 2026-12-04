@@ -10,6 +10,7 @@ using CoachHoopsAI.Persistence;
 using CoachHoopsAI.Persistence.Repositories;
 using FluentValidation;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore;
 
@@ -97,6 +98,19 @@ builder.Services.AddScoped<IValidator<CompetitionFeedMappingRequest>, Competitio
 builder.Services.AddScoped<IValidator<CompetitionFeedEnabledRequest>, CompetitionFeedEnabledRequestValidator>();
 builder.Services.AddScoped<ICompetitionFeedMappingRepository, CompetitionFeedMappingRepository>();
 builder.Services.AddScoped<ICompetitionFeedMappingService, CompetitionFeedMappingService>();
+
+// Read-only fixture preview. The provider's endpoint and key come from the configuration
+// only; redirects are never followed, so the key is only ever sent to the configured host.
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<FeedRateLimitGate>();
+builder.Services.AddHttpClient<IFeedFixtureClient, CoachHoopsAI.Infrastructure.CompetitionFeeds.BallDontLie.BallDontLieClient>(client =>
+    {
+        client.Timeout = TimeSpan.FromSeconds(10);
+        client.MaxResponseContentBufferSize = 4 * 1024 * 1024;
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false })
+    .RemoveAllLoggers();
+builder.Services.AddScoped<ICompetitionFeedPreviewService, CompetitionFeedPreviewService>();
 
 //OpenAI Client
 builder.Services.Configure<OpenAiOptions>(builder.Configuration.GetSection("OpenAI"));

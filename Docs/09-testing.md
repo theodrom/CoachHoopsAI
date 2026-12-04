@@ -7,7 +7,7 @@
 | `CoachHoopsAI.Domain.Tests` | `StatRulesEngine` rules and boundaries, `GameFormat`/`GameTiming`, `CalculatedMetricsCalculator`, `GameCalculatedMetricsCalculator`, the stretch review pair, answers, evidence, and fingerprint, the game summary evidence, writer, change list, and verification-against-revision, and the competition feed identifier rules | Unit - pure domain logic, no fakes needed |
 | `CoachHoopsAI.Application.Tests` | `GameAnalysisService` orchestration, `GameDiagnosticsCalculator`, and the game-session, checkpoint (M4B), game-review (M4C), staff review, stretch review save/resume, game summary, and competition feed mapping services | Unit - rules engine, LLM client, and profile provider replaced with hand-written fakes |
 | `CoachHoopsAI.Api.Tests` | Request/response mapping (`AnalyzeGameMappings`, game-session, checkpoint, and review mappings), FluentValidation validators, and (M4B/M4C, staff review, stretch reviews, game summary, competition feeds) how the controllers map service outcomes to status codes and conflict bodies, plus owner access (the owner-key check, the authentication handler on a bare `HttpContext`, and which controllers require the owner policy) | Unit - validators, mappings, and controller actions called directly with hand-written fake services; no HTTP server, except one host test that starts the built API as a child process (owner-route error responses) |
-| `CoachHoopsAI.Infrastructure.Tests` | The internal-identifier leak filter in `OpenAiSuggestionClientHttp`, and the competition feed provider catalog and its configuration validator | Boundary - exercises the real client's public method against a fake `HttpMessageHandler`; **does not call the real OpenAI API** |
+| `CoachHoopsAI.Infrastructure.Tests` | The internal-identifier leak filter in `OpenAiSuggestionClientHttp`, the competition feed provider catalog and its configuration validator, and `BallDontLieClient` | Boundary - exercises the real clients' public methods against a fake `HttpMessageHandler`; **does not call the real OpenAI or BALLDONTLIE API** |
 | `CoachHoopsAI.Persistence.Tests` | `GameSessionRepository`, `GameCheckpointRepository`, and their EF Core mapping (M4A/M4B), observations, stretch review drafts, game summaries, and competition feed mappings; opt-in SQL Server tests for checkpoint, verification, draft-save, and summary-save concurrency and the migrations on existing data | Persistence-boundary - the real `CoachHoopsAIDbContext` against an **in-memory SQLite** database (no migrations executed); the opt-in `SqlServer/` tests run the real migrations on a throwaway SQL Server database |
 
 Each project's own README documents what it currently covers in more detail.
@@ -94,6 +94,39 @@ Development, needs no database, and takes about 10 seconds; see the Api.Tests RE
 |---|---|
 | `CoachHoopsAI.Api.Tests --filter FullyQualifiedName~OwnerRouteErrorResponseTests` | 1 passed. With the owner exception handler removed from `Program.cs` (negative control): 1 failed |
 | `CoachHoopsAI.Api.Tests --filter "FullyQualifiedName~OwnerRouteErrorResponseTests\|FullyQualifiedName~OwnerAccessTests\|FullyQualifiedName~OwnerCompetitionFeedsControllerTests"` | 25 passed |
+
+### BALLDONTLIE fixture preview (2026-12-04): observed results and projected totals
+
+The fixture preview (ADR-0013) added 64 test cases: Domain 6, Application 8, Api 19, and
+Infrastructure 31 (`BallDontLieClientTests` plus new catalog and validator cases). No
+Persistence change. The solution was **not** run for this change.
+
+**Observed** (these runs, all passing, 0 failed):
+
+| Run | Result |
+|---|---|
+| `CoachHoopsAI.Domain.Tests --filter FullyQualifiedName~CompetitionFeedRulesTests` | 27 passed |
+| `CoachHoopsAI.Application.Tests --filter FullyQualifiedName~CompetitionFeed` | 26 passed |
+| `CoachHoopsAI.Api.Tests --filter "FullyQualifiedName~OwnerCompetitionFeedsControllerTests\|FullyQualifiedName~OwnerAccessTests\|FullyQualifiedName~CompetitionFeedValidatorTests\|FullyQualifiedName~OwnerRouteErrorResponseTests"` | 64 passed |
+| `CoachHoopsAI.Infrastructure.Tests --filter "FullyQualifiedName~BallDontLieClientTests\|FullyQualifiedName~ConfiguredFeedProviderCatalogTests"` | 40 passed |
+
+**Projected** (arithmetic only, not run): the Competition Feeds projection above, plus
+the review's regression test and these 64 cases.
+
+| Run | Projected result |
+|---|---|
+| Solution with SQL Server | 989 (Domain 313, Application 157, Api 331, Infrastructure 55, Persistence 133) |
+| Solution without SQL Server | 917 passed + 26 skipped |
+
+No test calls the real BALLDONTLIE API. The preview was checked in a browser against a
+loopback stand-in for BALLDONTLIE and a throwaway SQL Server database. It confirmed:
+
+- requests 20 s apart, and a 30 s pause after a `429` with `Retry-After: 30`;
+- no request after Final, or after **Stop following**;
+- the last refresh time kept during the `429`;
+- no key in the page, browser storage, cookies, or logs.
+
+That check is not part of these counts.
 
 ## Unit vs. API-boundary vs. infrastructure-boundary
 

@@ -92,6 +92,7 @@ plus `GameDiagnosticsCalculator`.
   - edits keeping `Enabled`;
   - disabling allowed but enabling refused once the provider is removed;
   - the connection status being independent of `Enabled`.
+- `CompetitionFeedPreviewServiceTests` *(fixture preview)*, with a fake fixture client: refusals before any provider request (unknown mapping, provider not configured, no integration, missing key), the client chosen by the provider's integration, `RetrievedUtc` on success, a disabled mapping still previewed, and each fetch status translated (not supported, not found, rate limited with its wait, key rejected, unavailable).
 
 ## Testing boundary
 
